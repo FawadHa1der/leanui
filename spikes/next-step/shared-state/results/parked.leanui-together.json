@@ -1,0 +1,38 @@
+[
+ {
+  "tabs": 100,
+  "poll300": {
+   "requests": 1984,
+   "serverCpuMsPer6s": 5020
+  },
+  "parked": {
+   "answeredWhileIdle": 0,
+   "serverCpuMsPer6s": 200,
+   "rssMB": 17.8
+  },
+  "wake": {
+   "answered": 100,
+   "medianMs": 46,
+   "maxMs": 52,
+   "serverCpuMs": 90
+  }
+ },
+ {
+  "tabs": 1000,
+  "poll300": {
+   "requests": 4388,
+   "serverCpuMsPer6s": 15840
+  },
+  "parked": {
+   "answeredWhileIdle": 0,
+   "serverCpuMsPer6s": 2340,
+   "rssMB": 428.4
+  },
+  "wake": {
+   "answered": 1000,
+   "medianMs": 535,
+   "maxMs": 570,
+   "serverCpuMs": 1260
+  }
+ }
+]

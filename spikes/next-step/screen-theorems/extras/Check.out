@@ -1,0 +1,52 @@
+Roster.Screen.result_panel : ∀ (m : Roster.Model) (e : Html Roster.Msg),
+  e ∈ nodes (Roster.view m) → attr? "id" e = some "result" → e = Roster.resultView m
+Roster.Screen.result_panel_shown : ∀ (m : Roster.Model),
+  Roster.resultView m ∈ nodes (Roster.view m) ∧ attr? "id" (Roster.resultView m) = some "result"
+Roster.Screen.screen_sound : ∀ (msgs : List Roster.Msg) (e : Html Roster.Msg),
+  e ∈ nodes (Roster.view (Roster.Screen.run msgs)) →
+    attr? "id" e = some "result" →
+      (attr? "class" e = some "result staffed" → ∃ r, (Roster.Screen.run msgs).problem.Valid r) ∧
+        (attr? "class" e = some "result impossible" → ¬∃ r, (Roster.Screen.run msgs).problem.Valid r)
+Roster.Screen.tick_sound : ∀ (msgs : List Roster.Msg) (i s : Nat) (payload : String) (e : Html Roster.Msg),
+  e ∈ nodes (Roster.view (Roster.Screen.run msgs)) →
+    Fires e "click" payload (Roster.Msg.toggle i s) →
+      "✓" ∈ texts e →
+        ∃ r,
+          (Roster.Screen.run msgs).problem.Valid r ∧
+            r[i]? = some (some s) ∧ (Roster.Screen.run msgs).problem.canWork i s = true
+TodoMVC.Screen.sends_view : ∀ (m : TodoMVC.Model) (msg : TodoMVC.Msg),
+  Sends (TodoMVC.view m) msg → TodoMVC.Screen.Offered m msg
+def TodoMVC.Screen.Offered : TodoMVC.Model → TodoMVC.Msg → Prop :=
+fun m msg =>
+  (∃ s, msg = TodoMVC.Msg.field s) ∨
+    msg = TodoMVC.Msg.newKey "Enter" ∨
+      (∃ b, msg = TodoMVC.Msg.toggleAll b) ∨
+        msg = TodoMVC.Msg.clearCompleted ∨
+          ∃ t,
+            t ∈ m.todos.toList ∧
+              TodoMVC.visible m.filter t = true ∧
+                TodoMVC.Screen.RowMsg t (if (m.editing == some t.id) = true then some m.draft else none) msg
+def TodoMVC.Screen.RowMsg : TodoMVC.Todo → Option String → TodoMVC.Msg → Prop :=
+fun t d msg =>
+  msg = TodoMVC.Msg.destroy t.id ∨
+    (∃ b, msg = TodoMVC.Msg.toggle t.id b) ∨
+      msg = TodoMVC.Msg.edit t.id ∨
+        d.isSome = true ∧
+          ((∃ s, msg = TodoMVC.Msg.draft s) ∨ (∃ k, msg = TodoMVC.Msg.editKey k) ∨ msg = TodoMVC.Msg.commit)
+TodoMVC.lazySafe : LazySafe TodoMVC.view
+Life.lazySafe : LazySafe Life.view
+def LeanUI.Screen.LazySafe : {Msg Model : Type} → (Model → Html Msg) → Prop :=
+fun {Msg Model} view =>
+  ∀ (m m' : Model) (l : Option String × Dep × Html Msg),
+    l ∈ lazies (view m) →
+      ∀ (l' : Option String × Dep × Html Msg),
+        l' ∈ lazies (view m') → l.fst = l'.fst → l.snd.fst = l'.snd.fst → l.snd.snd = l'.snd.snd
+'Roster.Screen.result_panel' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Roster.Screen.result_panel_shown' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Roster.Screen.screen_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Roster.Screen.tick_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TodoMVC.Screen.sends_view' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TodoMVC.Screen.destroy_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TodoMVC.lazySafe' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Life.lazySafe' depends on axioms: [propext, Classical.choice, Quot.sound]
+(true, false, false, [some "result"])

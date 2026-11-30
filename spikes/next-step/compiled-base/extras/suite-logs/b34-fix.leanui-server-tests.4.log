@@ -1,0 +1,26 @@
+leanui server tests
+  urls, queries, traversal refusals: ok
+  media types: ok
+  remote protocol bodies (h, e, c): ok
+  script-safe JSON: ok
+  page template (4 boot modes): ok
+  SSR ⇄ hydration contract, 600 random views (parse, claim, hydrate, compare): ok
+  static files (types, index, redirects, ETag/304, HEAD, br/gz, COOP, SPA, symlink confinement): ok
+  server-driven counter (SSR, claim, h, e: clicks, input, effects): ok
+  server-driven ticker (c: subscriptions, fetch results; title effect; flags): ok
+  server-driven SSR contract page (pre/textarea newlines, CR, duplicates): ok
+  protocol errors (400, 409, 410, error bodies are log buffers): ok
+  session lifecycle (lazy start, caps with LRU eviction, expiry, reaper, closeAll): ok
+  concurrency (24 sessions in parallel; 400 requests from 8 tasks to one session): ok
+  stuck sessions (the reaper's watchdog answers 500 after replyTimeoutMs, no timer per request): ok
+  Std.Http adapter over the mock transport (page, h, keep-alive, HEAD, 400/404/413): ok
+  cli (serve options, names, scaffold): ok
+  session designs, per event (select a row: render, diff, encode):
+     rows   in-thread      actor  shared-mt  shared-tasks   shared-mt vs actor
+     1000     412.8µs    505.5µs    462.2µs       846.6µs   +0%
+  model writes (one Array.set! per event, constant view), per event:
+     elements   in-thread      actor   shared-mt
+         1000       0.8µs     69.0µs       4.1µs
+       100000       0.8µs     71.3µs     356.6µs
+      1000000      49.6µs     68.3µs    4110.3µs
+all passed

@@ -1,0 +1,15 @@
+name = "devprobe"
+defaultTargets = ["leanui-dev"]
+
+[[require]]
+name = "leanui"
+path = "../repo"
+
+[[lean_exe]]
+name = "leanui-dev"
+root = "Dev"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "leanui-audit"
+root = "Audit"

@@ -1,0 +1,3 @@
+[ {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"}, {"cmd":"p"},
+  {"edit":["| .inc, n => (n + 1, .none)","| .inc, n => (n + 10, .none)"],"note":"update: inc adds 10"}, {"cmd":"r"}, {"cmd":"e id=inc click"}, {"cmd":"p"},
+  {"cmd":"r"} ]

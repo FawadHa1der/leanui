@@ -1,0 +1,122 @@
+{
+ "date": "2026-11-30T15:42:43.051Z",
+ "runs": 7,
+ "engines": {
+  "chromium": {
+   "version": "157.0.8103.78",
+   "cpu": {
+    "create1k": {
+     "leanui": {
+      "total": 97.37,
+      "script": 15.56,
+      "render": 79.84
+     },
+     "vanilla": {
+      "total": 62.53,
+      "script": 4.97,
+      "render": 57.55
+     }
+    },
+    "replace1k": {
+     "leanui": {
+      "total": 110.99,
+      "script": 28.02,
+      "render": 82.97
+     },
+     "vanilla": {
+      "total": 101.48,
+      "script": 18.04,
+      "render": 83.45
+     }
+    },
+    "update10th": {
+     "leanui": {
+      "total": 20.72,
+      "script": 3.88,
+      "render": 16.74
+     },
+     "vanilla": {
+      "total": 10.47,
+      "script": 0.3,
+      "render": 10.23
+     }
+    },
+    "select": {
+     "leanui": {
+      "total": 3.86,
+      "script": 0.95,
+      "render": 2.83
+     },
+     "vanilla": {
+      "total": 2.23,
+      "script": 0.07,
+      "render": 2.16
+     }
+    },
+    "swap": {
+     "leanui": {
+      "total": 15.48,
+      "script": 1.87,
+      "render": 13.69
+     },
+     "vanilla": {
+      "total": 13.62,
+      "script": 0.14,
+      "render": 13.48
+     }
+    },
+    "remove": {
+     "leanui": {
+      "total": 15.16,
+      "script": 1.36,
+      "render": 13.74
+     },
+     "vanilla": {
+      "total": 14.39,
+      "script": 0.14,
+      "render": 14.26
+     }
+    },
+    "create10k": {
+     "leanui": {
+      "total": 647.14,
+      "script": 106.03,
+      "render": 542.78
+     },
+     "vanilla": {
+      "total": 660.12,
+      "script": 66.31,
+      "render": 580.08
+     }
+    },
+    "append1k": {
+     "leanui": {
+      "total": 85.51,
+      "script": 21.14,
+      "render": 64.37
+     },
+     "vanilla": {
+      "total": 69.29,
+      "script": 6.64,
+      "render": 61.64
+     }
+    },
+    "clear1k": {
+     "leanui": {
+      "total": 9.64,
+      "script": 8.56,
+      "render": 1.13
+     },
+     "vanilla": {
+      "total": 8.38,
+      "script": 7.46,
+      "render": 0.89
+     }
+    }
+   },
+   "memory": {},
+   "startup": {},
+   "sameTables": true
+  }
+ }
+}

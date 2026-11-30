@@ -1,0 +1,6 @@
+'_private.ProbeEsc.0.LeanUI.Proofs.Probe.unesc_escapeHtml' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.ProbeEsc.0.LeanUI.Proofs.Probe.escapeHtml_no_cr' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.ProbeEsc.0.LeanUI.Proofs.Probe.escapeHtml_no_lt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private.ProbeEsc.0.LeanUI.Proofs.Probe.escapeHtml_attr_no_quote' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]

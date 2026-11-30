@@ -1,0 +1,266 @@
+[
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 10,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 240,
+  "deliveries": 240,
+  "deliverMs": {
+   "p50": 9,
+   "p95": 12,
+   "max": 77
+  },
+  "writerRoundTripMs": {
+   "p50": 7,
+   "p95": 9
+  },
+  "requests": 264,
+  "errors": 0,
+  "serverCpuShare": 0.063,
+  "rssMB": 19.8
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 20,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 480,
+  "deliveries": 480,
+  "deliverMs": {
+   "p50": 14,
+   "p95": 88,
+   "max": 92
+  },
+  "writerRoundTripMs": {
+   "p50": 10,
+   "p95": 11
+  },
+  "requests": 504,
+  "errors": 0,
+  "serverCpuShare": 0.123,
+  "rssMB": 26
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 20,
+  "opEveryMs": 250,
+  "ops": 47,
+  "deliveriesExpected": 940,
+  "deliveries": 940,
+  "deliverMs": {
+   "p50": 257,
+   "p95": 348,
+   "max": 398
+  },
+  "writerRoundTripMs": {
+   "p50": 229,
+   "p95": 297
+  },
+  "requests": 987,
+  "errors": 0,
+  "serverCpuShare": 0.223,
+  "rssMB": 26
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 30,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 720,
+  "deliveries": 720,
+  "deliverMs": {
+   "p50": 89,
+   "p95": 183,
+   "max": 281
+  },
+  "writerRoundTripMs": {
+   "p50": 13,
+   "p95": 89
+  },
+  "requests": 744,
+  "errors": 0,
+  "serverCpuShare": 0.189,
+  "rssMB": 32.3
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 50,
+  "opEveryMs": 500,
+  "ops": 20,
+  "deliveriesExpected": 1000,
+  "deliveries": 1000,
+  "deliverMs": {
+   "p50": 699,
+   "p95": 893,
+   "max": 997
+  },
+  "writerRoundTripMs": {
+   "p50": 605,
+   "p95": 791
+  },
+  "requests": 1020,
+  "errors": 0,
+  "serverCpuShare": 0.231,
+  "rssMB": 34.2
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 50,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 300,
+  "deliveries": 300,
+  "deliverMs": {
+   "p50": 175,
+   "p95": 182,
+   "max": 186
+  },
+  "writerRoundTripMs": {
+   "p50": 75,
+   "p95": 83
+  },
+  "requests": 306,
+  "errors": 0,
+  "serverCpuShare": 0.075,
+  "rssMB": 44.5
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 100,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 600,
+  "deliveries": 600,
+  "deliverMs": {
+   "p50": 375,
+   "p95": 474,
+   "max": 481
+  },
+  "writerRoundTripMs": {
+   "p50": 173,
+   "p95": 181
+  },
+  "requests": 606,
+  "errors": 0,
+  "serverCpuShare": 0.158,
+  "rssMB": 69.3
+ },
+ {
+  "mode": "quota",
+  "kind": "long poll",
+  "tabs": 200,
+  "opEveryMs": 5000,
+  "ops": 3,
+  "deliveriesExpected": 600,
+  "deliveries": 600,
+  "deliverMs": {
+   "p50": 879,
+   "p95": 1080,
+   "max": 1084
+  },
+  "writerRoundTripMs": {
+   "p50": 379,
+   "p95": 584
+  },
+  "requests": 603,
+  "errors": 0,
+  "serverCpuShare": 0.154,
+  "rssMB": 106.1
+ },
+ {
+  "mode": "quota",
+  "kind": "poll 1000 ms",
+  "tabs": 20,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 480,
+  "deliveries": 480,
+  "deliverMs": {
+   "p50": 503,
+   "p95": 952,
+   "max": 1004
+  },
+  "writerRoundTripMs": {
+   "p50": 3,
+   "p95": 3
+  },
+  "requests": 324,
+  "errors": 0,
+  "serverCpuShare": 0.066,
+  "rssMB": 13.6
+ },
+ {
+  "mode": "quota",
+  "kind": "poll 1000 ms",
+  "tabs": 50,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 1200,
+  "deliveries": 1200,
+  "deliverMs": {
+   "p50": 502,
+   "p95": 942,
+   "max": 1003
+  },
+  "writerRoundTripMs": {
+   "p50": 2,
+   "p95": 3
+  },
+  "requests": 774,
+  "errors": 0,
+  "serverCpuShare": 0.147,
+  "rssMB": 13.6
+ },
+ {
+  "mode": "quota",
+  "kind": "poll 1000 ms",
+  "tabs": 75,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 450,
+  "deliveries": 450,
+  "deliverMs": {
+   "p50": 505,
+   "p95": 957,
+   "max": 997
+  },
+  "writerRoundTripMs": {
+   "p50": 2,
+   "p95": 2
+  },
+  "requests": 1131,
+  "errors": 0,
+  "serverCpuShare": 0.217,
+  "rssMB": 13.5
+ },
+ {
+  "mode": "quota",
+  "kind": "poll 1000 ms",
+  "tabs": 100,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 600,
+  "deliveries": 600,
+  "deliverMs": {
+   "p50": 2096,
+   "p95": 3495,
+   "max": 5593
+  },
+  "writerRoundTripMs": {
+   "p50": 1597,
+   "p95": 1797
+  },
+  "requests": 987,
+  "errors": 0,
+  "serverCpuShare": 0.246,
+  "rssMB": 28.1
+ }
+]

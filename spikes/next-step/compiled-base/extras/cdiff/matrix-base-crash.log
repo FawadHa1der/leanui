@@ -1,0 +1,12 @@
+/bin/bash: line 1:  9625 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.36.0 run1 exit=139 out=''
+/bin/bash: line 1:  9633 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.36.0 run2 exit=139 out=''
+/bin/bash: line 1:  9641 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.36.0 run3 exit=139 out=''
+/bin/bash: line 1:  9651 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.37.0-rc1 run1 exit=139 out=''
+/bin/bash: line 1:  9658 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.37.0-rc1 run2 exit=139 out=''
+/bin/bash: line 1:  9665 Segmentation fault      timeout 300 ./base-$v/.lake/build/bin/cdiff 20000 > /tmp/cdiff.out 2>&1
+base 4.37.0-rc1 run3 exit=139 out=''

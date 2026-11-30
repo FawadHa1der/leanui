@@ -1,0 +1,11 @@
+{
+ "clients": 32,
+ "opsPerClient": 400,
+ "requests": 10368,
+ "non200": 0,
+ "seconds": 44.8,
+ "logLength": 12800,
+ "expected": 12800,
+ "entriesOutOfPlace": 0,
+ "everyClientComplete": true
+}

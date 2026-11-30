@@ -1,0 +1,90 @@
+[
+ {
+  "mode": "free",
+  "kind": "long poll",
+  "tabs": 20,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 480,
+  "deliveries": 480,
+  "deliverMs": {
+   "p50": 14,
+   "p95": 17,
+   "max": 21
+  },
+  "writerRoundTripMs": {
+   "p50": 9,
+   "p95": 11
+  },
+  "requests": 504,
+  "errors": 0,
+  "serverCpuShare": 0.118,
+  "rssMB": 25.9
+ },
+ {
+  "mode": "free",
+  "kind": "long poll",
+  "tabs": 50,
+  "opEveryMs": 500,
+  "ops": 24,
+  "deliveriesExpected": 1200,
+  "deliveries": 1200,
+  "deliverMs": {
+   "p50": 29,
+   "p95": 38,
+   "max": 43
+  },
+  "writerRoundTripMs": {
+   "p50": 17,
+   "p95": 21
+  },
+  "requests": 1224,
+  "errors": 0,
+  "serverCpuShare": 0.302,
+  "rssMB": 46.8
+ },
+ {
+  "mode": "free",
+  "kind": "long poll",
+  "tabs": 100,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 600,
+  "deliveries": 600,
+  "deliverMs": {
+   "p50": 48,
+   "p95": 59,
+   "max": 68
+  },
+  "writerRoundTripMs": {
+   "p50": 28,
+   "p95": 30
+  },
+  "requests": 606,
+  "errors": 0,
+  "serverCpuShare": 0.147,
+  "rssMB": 65
+ },
+ {
+  "mode": "free",
+  "kind": "poll 1000 ms",
+  "tabs": 100,
+  "opEveryMs": 2000,
+  "ops": 6,
+  "deliveriesExpected": 600,
+  "deliveries": 600,
+  "deliverMs": {
+   "p50": 506,
+   "p95": 955,
+   "max": 1003
+  },
+  "writerRoundTripMs": {
+   "p50": 2,
+   "p95": 3
+  },
+  "requests": 1506,
+  "errors": 0,
+  "serverCpuShare": 0.288,
+  "rssMB": 13.4
+ }
+]

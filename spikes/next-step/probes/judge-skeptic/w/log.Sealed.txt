@@ -1,0 +1,3 @@
+'Probe.Sealed.hom' depends on axioms: [propext, Quot.sound]
+'Probe.Sealed.replay' depends on axioms: [propext, Quot.sound]
+'Probe.Sealed.secret' depends on axioms: [propext]

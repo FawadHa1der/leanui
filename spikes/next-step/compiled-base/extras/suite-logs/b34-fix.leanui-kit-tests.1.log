@@ -1,0 +1,20 @@
+leanui kit tests
+  JSON documents: 76 checks (2 ms)
+  JSON printing: 46 checks (0 ms)
+    19992 random doubles: print 495 ms, read 47 ms
+  JSON numbers: 112 checks (5011 ms)
+  JSON classes: 42 checks (5 ms)
+  JSON accessors: 21 checks (0 ms)
+    1369 KiB: parse 40 ms, print 21 ms
+  JSON at scale: 1 checks (61 ms)
+  URLs: 29 checks (22 ms)
+  RFC 3986 resolution: 45 checks (1 ms)
+  Routes: 50 checks (9 ms)
+  effects lab (DOM model): 50 checks (4 ms)
+  input payloads: 10 checks (0 ms)
+  update owns the model: 4 checks (0 ms)
+  update owns the message: 2 checks (0 ms)
+  pixels lab (DOM model): 19 checks (1 ms)
+  life: 6 checks (42 ms)
+  roster: 9 checks (163 ms)
+all 522 checks passed

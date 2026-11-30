@@ -1,0 +1,7 @@
+name = "sim"
+defaultTargets = ["sim"]
+[[lean_lib]]
+name = "Replay"
+[[lean_exe]]
+name = "sim"
+root = "Sim"

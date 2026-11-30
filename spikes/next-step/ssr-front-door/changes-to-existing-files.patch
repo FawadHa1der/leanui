@@ -1,0 +1,122 @@
+--- a/lakefile.toml
++++ b/lakefile.toml
+@@ -32,7 +32,7 @@
+ # Machine-checked properties.
+ [[lean_lib]]
+ name = "LeanUIProofs"
+-roots = ["LeanUI.Proofs.Keyed"]
++roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Escape", "LeanUI.Proofs.Tokenizer", "LeanUI.Proofs.RenderSpec", "LeanUI.Proofs.Ssr", "LeanUI.Proofs.BootJson", "LeanUI.Proofs.Url", "LeanUI.Proofs.SsrExample", "LeanUI.Proofs.BootPage"]
+ 
+ [[lean_lib]]
+ name = "LeanUITesting"
+@@ -108,3 +108,15 @@
+ [[lean_exe]]
+ name = "leanui-editor-perf"
+ root = "tests.EditorPerf"
++
++[[lean_exe]]
++name = "leanui-ssr-model"
++root = "tests.SsrModel"
++
++[[lean_exe]]
++name = "leanui-ssr-bench"
++root = "tests.SsrBench"
++
++[[lean_exe]]
++name = "leanui-inject"
++root = "tests.Inject"
+--- a/LeanUI/Html.lean
++++ b/LeanUI/Html.lean
+@@ -192,7 +192,7 @@
+   | .lazy k deps r => .lazy k deps fun _ => map f (r ())
+ 
+ /-- Force `lazy` nodes (used where a concrete tree is needed, e.g. server rendering). -/
+-partial def force : Html Msg → Html Msg
++@[expose] def force : Html Msg → Html Msg
+   | .lazy _ _ r => force (r ())
+   | h => h
+ 
+--- a/LeanUI/Render.lean
++++ b/LeanUI/Render.lean
+@@ -48,7 +48,49 @@
+ /-- Elements whose first line feed the HTML parser drops. -/
+ def lfDroppingElements : List String := ["pre", "textarea", "listing"]
+ 
+-partial def Html.renderInto {Msg : Type} (acc : String) : Html Msg → String
++/-! `renderInto` is total (SPIKE): well-founded recursion on a structural rank, in its production
++shape (one `Array.map force`, one `Array.foldl`), so theorems can be stated about it. -/
++mutual
++/-- A structural size: the termination measure of `Html.renderInto`. -/
++def Html.rank {Msg : Type} : Html Msg → Nat
++  | .text _ => 0
++  | .elem _ _ _ kids => 1 + Html.rankArr kids
++  | .lazy _ _ r => 1 + Html.rank (r ())
++termination_by structural v => v
++def Html.rankArr {Msg : Type} : Array (Html Msg) → Nat
++  | ⟨l⟩ => Html.rankList l
++termination_by structural a => a
++def Html.rankList {Msg : Type} : List (Html Msg) → Nat
++  | [] => 0
++  | k :: ks => Html.rank k + Html.rankList ks
++termination_by structural l => l
++end
++
++theorem Html.rank_force {Msg : Type} (h : Html Msg) : h.force.rank ≤ h.rank := by
++  fun_induction Html.force h with
++  | case1 _ _ r ih => simp only [Html.rank]; omega
++  | case2 => exact Nat.le_refl _
++
++theorem Html.rank_mem_list {Msg : Type} (l : List (Html Msg)) (k : Html Msg) (h : k ∈ l) :
++    k.rank ≤ Html.rankList l := by
++  induction l with
++  | nil => cases h
++  | cons a as ih =>
++    simp only [Html.rankList]
++    rcases List.mem_cons.mp h with rfl | h
++    · omega
++    · have := ih h; omega
++
++theorem Html.rank_kid {Msg : Type} (ns : Ns) (tag : String) (attrs : Array (Attr Msg)) (kids : Array (Html Msg))
++    (k : Html Msg) (h : k ∈ kids.map Html.force) : k.rank < (Html.elem ns tag attrs kids).rank := by
++  obtain ⟨k', hk', rfl⟩ := Array.mem_map.mp h
++  have h1 := Html.rank_force k'
++  have h2 := Html.rank_mem_list kids.toList k' (by simpa using hk')
++  cases kids with | mk l =>
++  simp only [Html.rank, Html.rankArr] at *
++  omega
++
++def Html.renderInto {Msg : Type} (acc : String) : Html Msg → String
+   | .text "" => acc ++ "<!--t-->"
+   | .text s => escapeHtml false acc s
+   | .lazy _ _ r => (r ()).renderInto acc
+@@ -61,11 +103,17 @@
+       let acc := match kids[0]? with
+         | some (Html.text s) => if s.startsWith "\n" && lfDroppingElements.contains tag then acc ++ "\n" else acc
+         | _ => acc
+-      let (acc, _) := kids.foldl (init := (acc, false)) fun (acc, prevText) k =>
++      -- `attach`: each child comes with the proof that it is one of `kids` (for termination)
++      let (acc, _) := kids.attach.foldl (init := (acc, false)) fun (acc, prevText) ⟨k, _hk⟩ =>
+         let isText := match k with | Html.text _ => true | _ => false
+         let acc := if prevText && isText then acc ++ "<!--|-->" else acc
+         (k.renderInto acc, isText)
+       acc ++ "</" ++ tag ++ ">"
++termination_by h => h.rank
++decreasing_by
++  · simp only [Html.rank]; omega
++  · obtain ⟨⟨k', hk'⟩, _, rfl⟩ := Array.mem_map.mp _hk
++    exact Html.rank_kid _ _ _ _ _ (Array.mem_map.mpr ⟨k', hk', rfl⟩)
+ 
+ /-- The view as an HTML string (the container's inner HTML for hydration). -/
+ def Html.render {Msg : Type} (h : Html Msg) : String := h.renderInto ""
+--- a/LeanUI/Server/Url.lean
++++ b/LeanUI/Server/Url.lean
+@@ -94,7 +94,8 @@
+     for s in seg.splitOn "/" do
+       if s.isEmpty || s == "." then continue
+       if s == ".." then throw .traversal
+-      if s.any (fun c => c == '\x00' || c == '\\' || c == ':') then throw .badChar
++      -- (`/` cannot occur after the split; refusing it makes "no separator in a segment" a theorem)
++      if s.any (fun c => c == '\x00' || c == '\\' || c == ':' || c == '/') then throw .badChar
+       out := out.push s
+   return out
+ 

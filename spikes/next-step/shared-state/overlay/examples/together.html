@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Together · a shared sign-up sheet (LeanUI spike)</title>
+<style>
+  body { margin: 0; background: #f6f7f9; color: #1f2328; font: 15px/1.45 system-ui, sans-serif; }
+  .together { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lead { color: #656d76; margin: 0 0 16px; }
+  table.shifts { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid #d0d7de; }
+  table.shifts th, table.shifts td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #d0d7de; }
+  tr.over { background: #ffd7d5; }
+  td.cap { color: #656d76; width: 4em; }
+  button { font: inherit; padding: 4px 10px; }
+  .state, .status { font: 12.5px ui-monospace, Menlo, Consolas, monospace; color: #656d76; }
+  .proved { margin-top: 24px; background: #fff; border: 1px solid #d0d7de; padding: 12px 16px; }
+  .proved h2 { font-size: 16px; margin: 0 0 8px; }
+  .proved li { margin-bottom: 6px; }
+  .kind { display: inline-block; min-width: 5em; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<section class="together"><div class="proved">
+  <h2>What is proved, what is tested, what is trusted (spike)</h2>
+  <ul>
+    <li><span class="kind">proved</span> For every order of clicks, deliveries (late, repeated, reordered, never) and replies (stale, overlapping, repeated): no screen ever shows a shift over its seats or a person in two seats, pending changes included. <code>Together.Proofs.screen_ok</code>, from <code>LeanUI.Sync.Sys.screen_inv</code>.</li>
+    <li><span class="kind">proved</span> Tabs that have read the whole log and have nothing pending show the same sheet; nothing a tab did is lost or applied twice; and no state is stuck: delivering what is outstanding always gets there. <code>Sys.agree</code>, <code>Sys.nothing_lost</code>, <code>Sys.log_exactly_once</code>, <code>Sys.can_converge</code>.</li>
+    <li><span class="kind">tested</span> The text format on the wire, the HTTP route, the code between the proved functions and <code>fetch</code>, and that the wasm in your browser and the native server compute the same sheet from the same log.</li>
+    <li><span class="kind">trusted</span> That nobody sends messages under another tab's id (there is no login); that the server keeps its log (here it is in memory: after a restart this page says so and stops); Lean's compiler, the C compilers, your browser.</li>
+    <li><span class="kind">not promised</span> That you get the seat you clicked: if someone else's request reached the server first, yours does nothing, on every screen alike. That a pending change is ever delivered.</li>
+  </ul>
+</div></section>
+<script src="leanui.js"></script>
+<script>
+LeanUI.start({ glue: "app.js", selector: "#app", flags: new URLSearchParams(location.search).get("mode") || "" }).then((rt) => { window.__leanui = rt; window.__ready = performance.now(); },
+  (e) => { console.error("LeanUI failed to start:", e); document.getElementById("app").textContent = "LeanUI failed to start: " + e.message; });
+</script>
+</body>
+</html>

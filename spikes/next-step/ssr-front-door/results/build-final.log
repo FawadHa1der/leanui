@@ -1,0 +1,14 @@
+Build completed successfully (192 jobs).
+build exit 0
+leanui-tests exit 0
+leanui-props exit 0
+leanui-syntax-tests exit 0
+leanui-kit-tests exit 0
+leanui-server-tests exit 0
+leanui-todomvc-tests exit 0
+leanui-notes-tests exit 0
+leanui-editor-tests exit 0
+FAILED:[]
+ssr-model exit 0
+tokfuzz exit 0
+html5lib exit 0

@@ -1,0 +1,23 @@
+chromium create1k   leanui   {"total":62.63,"script":9.08,"render":54.24}
+chromium replace1k  leanui   {"total":73.81,"script":17.34,"render":56.19}
+chromium update10th leanui   {"total":11.55,"script":1.99,"render":9.75}
+chromium select     leanui   {"total":2.79,"script":0.64,"render":2.13}
+chromium swap       leanui   {"total":12.9,"script":1.19,"render":11.73}
+chromium remove     leanui   {"total":14.4,"script":0.87,"render":13.53}
+chromium create10k  leanui   {"total":630.09,"script":87.37,"render":534.27}
+chromium append1k   leanui   {"total":66.6,"script":11.23,"render":56.78}
+chromium clear1k    leanui   {"total":8.24,"script":7.25,"render":0.85}
+
+## chromium 157.0.8103.78  (median of 7 runs)
+
+| operation | leanui total | leanui script | leanui render |
+|---|---|---|---|
+| create 1,000 rows | 62.63 ms | 9.08 ms | 54.24 ms |
+| replace all 1,000 rows | 73.81 ms | 17.34 ms | 56.19 ms |
+| update every 10th of 1,000 rows | 11.55 ms | 1.99 ms | 9.75 ms |
+| highlight a row (of 1,000) | 2.79 ms | 0.64 ms | 2.13 ms |
+| swap 2 of 1,000 rows | 12.90 ms | 1.19 ms | 11.73 ms |
+| remove one of 1,000 rows | 14.40 ms | 0.87 ms | 13.53 ms |
+| create 10,000 rows | 630.09 ms | 87.37 ms | 534.27 ms |
+| append 1,000 rows to 1,000 | 66.60 ms | 11.23 ms | 56.78 ms |
+| clear 1,000 rows | 8.24 ms | 7.25 ms | 0.85 ms |

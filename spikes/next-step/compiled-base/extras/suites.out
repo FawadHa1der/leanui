@@ -1,0 +1,65 @@
+./suites.sh: line 5:  6859 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run1 exit=139 secs=.04578 last=''
+b36-fix leanui-server-tests run1 exit=0 secs=2.8621 last='all passed'
+b34-fix leanui-server-tests run1 exit=0 secs=2.8744 last='all passed'
+./suites.sh: line 5:  7070 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run2 exit=139 secs=.04452 last=''
+b36-fix leanui-server-tests run2 exit=0 secs=2.6911 last='all passed'
+b34-fix leanui-server-tests run2 exit=0 secs=2.9204 last='all passed'
+./suites.sh: line 5:  7273 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run3 exit=139 secs=.04292 last=''
+b36-fix leanui-server-tests run3 exit=0 secs=2.7165 last='all passed'
+b34-fix leanui-server-tests run3 exit=0 secs=2.7286 last='all passed'
+./suites.sh: line 5:  7477 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run4 exit=139 secs=.04662 last=''
+b36-fix leanui-server-tests run4 exit=0 secs=2.6268 last='all passed'
+b34-fix leanui-server-tests run4 exit=0 secs=2.7230 last='all passed'
+b36-base leanui-server-tests run5 exit=0 secs=2.8969 last='all passed'
+b36-fix leanui-server-tests run5 exit=0 secs=2.9406 last='all passed'
+b34-fix leanui-server-tests run5 exit=0 secs=2.8728 last='all passed'
+./suites.sh: line 5:  7954 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run6 exit=139 secs=.05287 last=''
+b36-fix leanui-server-tests run6 exit=0 secs=2.8542 last='all passed'
+b34-fix leanui-server-tests run6 exit=0 secs=2.8948 last='all passed'
+./suites.sh: line 5:  8156 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run7 exit=139 secs=.05619 last=''
+b36-fix leanui-server-tests run7 exit=0 secs=2.9468 last='all passed'
+b34-fix leanui-server-tests run7 exit=0 secs=2.8314 last='all passed'
+./suites.sh: line 5:  8359 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run8 exit=139 secs=.05208 last=''
+b36-fix leanui-server-tests run8 exit=0 secs=2.7816 last='all passed'
+b34-fix leanui-server-tests run8 exit=0 secs=3.2384 last='all passed'
+./suites.sh: line 5:  8569 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run9 exit=139 secs=.07966 last=''
+b36-fix leanui-server-tests run9 exit=0 secs=2.9275 last='all passed'
+b34-fix leanui-server-tests run9 exit=0 secs=2.9648 last='all passed'
+b36-base leanui-server-tests run10 exit=0 secs=2.8909 last='all passed'
+b36-fix leanui-server-tests run10 exit=0 secs=2.8235 last='all passed'
+b34-fix leanui-server-tests run10 exit=0 secs=2.8843 last='all passed'
+./suites.sh: line 5:  9070 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run11 exit=139 secs=.05565 last=''
+b36-fix leanui-server-tests run11 exit=0 secs=2.8771 last='all passed'
+b34-fix leanui-server-tests run11 exit=0 secs=2.8579 last='all passed'
+./suites.sh: line 5:  9274 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-server-tests run12 exit=139 secs=.05761 last=''
+b36-fix leanui-server-tests run12 exit=0 secs=3.0193 last='all passed'
+b34-fix leanui-server-tests run12 exit=0 secs=2.7842 last='all passed'
+b34-fix leanui-tests run1 exit=0 secs=10.697 last='all passed'
+b34-fix leanui-todomvc-tests run1 exit=0 secs=.06306 last='  spec walk-through: ok'
+b34-fix leanui-kit-tests run1 exit=0 secs=5.7170 last='all 522 checks passed'
+b34-fix leanui-props run1 exit=0 secs=70.266 last='17/17 suites passed in 70.3 s'
+b36-fix leanui-tests run1 exit=1 secs=6.6104 last='uncaught exception: for, inline update: 2 small objects for '
+b36-fix leanui-todomvc-tests run1 exit=0 secs=.05087 last='  spec walk-through: ok'
+b36-fix leanui-kit-tests run1 exit=0 secs=5.8911 last='all 522 checks passed'
+b36-fix leanui-props run1 exit=0 secs=66.267 last='17/17 suites passed in 66.3 s'
+./suites.sh: line 5: 10345 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-tests run1 exit=139 secs=6.6462 last=''
+b36-base leanui-todomvc-tests run1 exit=0 secs=.05447 last='  spec walk-through: ok'
+./suites.sh: line 5: 10388 Segmentation fault      timeout 600 ./.lake/build/bin/$t > $W/suite-logs/$d.$t.$i.log 2>&1
+b36-base leanui-kit-tests run1 exit=139 secs=5.6007 last=''
+b36-base leanui-props run1 exit=1 secs=.96059 last='  FAIL diff case 28 (seed 20261018): edit 16 (rotate): re-pa'
+b34-base leanui-tests run1 exit=0 secs=8.4320 last='all passed'
+b34-base leanui-todomvc-tests run1 exit=0 secs=.06448 last='  spec walk-through: ok'
+b34-base leanui-kit-tests run1 exit=0 secs=5.9697 last='all 522 checks passed'
+b34-base leanui-props run1 exit=0 secs=69.897 last='17/17 suites passed in 69.9 s'
+b34-fix leanui-editor-tests run1 exit=0 secs=2.8807 last='all 612 checks passed'

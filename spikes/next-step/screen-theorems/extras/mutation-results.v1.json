@@ -1,0 +1,312 @@
+[
+ {
+  "id": "base",
+  "what": "unmodified",
+  "proofs": [
+   true,
+   0.2,
+   []
+  ],
+  "native_todomvc": [
+   true,
+   "  spec walk-through: ok"
+  ],
+  "browser_roster": [
+   true,
+   {
+    "passed": 84,
+    "failed": [],
+    "nfailed": 0,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M1",
+  "file": "examples/Roster.lean",
+  "what": "wrong shift index in a cell's tick",
+  "proofs": [
+   false,
+   10.5,
+   [
+    "RosterScreen.lean:111:15: Application type mismatch: The argument",
+    "RosterScreen.lean:106:77: unsolved goals",
+    "RosterScreen.lean:170:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 69,
+    "failed": [
+     "feasible: every assignment is to an available cell",
+     "feasible: every shift has enough people",
+     "feasible: the counts shown are the assignments",
+     "liar off: every assignment is to an available cell",
+     "liar off: every shift has enough people",
+     "liar off: the counts shown are the assignments"
+    ],
+    "nfailed": 15,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M2",
+  "file": "examples/Roster.lean",
+  "what": "result classes swapped (staffed <-> impossible)",
+  "proofs": [
+   false,
+   10.4,
+   [
+    "RosterScreen.lean:58:85: unsolved goals",
+    "RosterScreen.lean:78:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 0,
+    "failed": [
+     "(no JSON: er.mjs:68:9)\n    at async file:///tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-screen-theorems/repo/tests/browser/roster.mjs:135:32\n\nNode.js v22.23.5\n)"
+    ],
+    "nfailed": 1,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M3",
+  "file": "examples/Roster.lean",
+  "what": "off-by-one row for the ticks",
+  "proofs": [
+   false,
+   13.6,
+   [
+    "RosterScreen.lean:111:15: Application type mismatch: The argument",
+    "RosterScreen.lean:106:77: unsolved goals",
+    "RosterScreen.lean:170:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 69,
+    "failed": [
+     "feasible: every assignment is to an available cell",
+     "feasible: every shift has enough people",
+     "feasible: the counts shown are the assignments",
+     "liar off: every assignment is to an available cell",
+     "liar off: every shift has enough people",
+     "liar off: the counts shown are the assignments"
+    ],
+    "nfailed": 15,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M4",
+  "file": "examples/TodoMVC.lean",
+  "what": "delete button sends .destroy (t.id + 1)",
+  "proofs": [
+   false,
+   17.0,
+   [
+    "TodoMVCScreen.lean:22:49: typeclass instance problem is stuck",
+    "TodoMVCScreen.lean:22:33: Type mismatch",
+    "TodoMVCScreen.lean:44:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": [
+   false,
+   "want: <div><section class=\"todoapp\"><header class=\"header\"><h1>todos</h1><input .value=\"\" autofocus=\"\" class=\"new-todo\" placeholder=\"What needs to be done?\"></input></header><section class=\"main\"><inp"
+  ],
+  "browser_roster": "n/a"
+ },
+ {
+  "id": "M5",
+  "file": "examples/TodoMVC.lean",
+  "what": "lazy row: draft left out of the deps",
+  "proofs": [
+   false,
+   7.7,
+   [
+    "LazyProofs.lean:46:12: Type mismatch",
+    "LazyProofs.lean:60:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": [
+   false,
+   "want: <div><section class=\"todoapp\"><header class=\"header\"><h1>todos</h1><input .value=\"\" autofocus=\"\" class=\"new-todo\" placeholder=\"What needs to be done?\"></input></header><section class=\"main\"><inp"
+  ],
+  "browser_roster": "n/a"
+ },
+ {
+  "id": "M6",
+  "file": "examples/Roster.lean",
+  "what": "tick text inverted",
+  "proofs": [
+   false,
+   17.3,
+   [
+    "RosterScreen.lean:90:61: unsolved goals",
+    "RosterScreen.lean:97:79: unsolved goals",
+    "RosterScreen.lean:170:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   true,
+   {
+    "passed": 84,
+    "failed": [],
+    "nfailed": 0,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M7",
+  "file": "examples/Roster.lean",
+  "what": "class `works` set from `can` (CSS-only bug)",
+  "proofs": [
+   true,
+   13.9,
+   []
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 65,
+    "failed": [
+     "feasible: nobody works two shifts",
+     "feasible: the counts shown are the assignments",
+     "a click clears the result",
+     "impossible: no assignments shown",
+     "lie 1: nothing on the grid",
+     "lie 2: nothing on the grid"
+    ],
+    "nfailed": 19,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M8",
+  "file": "examples/Roster.lean",
+  "what": "Gets row counts the next shift",
+  "proofs": [
+   true,
+   13.5,
+   []
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 79,
+    "failed": [
+     "feasible: the counts shown are the assignments",
+     "liar off: the counts shown are the assignments",
+     "random 1: the counts shown are the assignments",
+     "random 2: the counts shown are the assignments",
+     "random 3: the counts shown are the assignments"
+    ],
+    "nfailed": 5,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M9",
+  "file": "examples/Roster.lean",
+  "what": "violator highlight ignores canWork",
+  "proofs": [
+   true,
+   12.6,
+   []
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   false,
+   {
+    "passed": 80,
+    "failed": [
+     "impossible: the highlighted cells are where they can",
+     "random 4: the highlighted cells are where they can",
+     "random 5: the highlighted cells are where they can",
+     "random 6: the highlighted cells are where they can"
+    ],
+    "nfailed": 4,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M10",
+  "file": "examples/Roster.lean",
+  "what": "cell click sends .toggle s i (swapped)",
+  "proofs": [
+   false,
+   12.6,
+   [
+    "RosterScreen.lean:90:61: unsolved goals",
+    "RosterScreen.lean:170:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   true,
+   {
+    "passed": 84,
+    "failed": [],
+    "nfailed": 0,
+    "errors": []
+   }
+  ]
+ },
+ {
+  "id": "M11",
+  "file": "examples/TodoMVC.lean",
+  "what": "counter shows completed instead of active",
+  "proofs": [
+   true,
+   16.5,
+   []
+  ],
+  "native_todomvc": [
+   false,
+   "uncaught exception: counter pluralises"
+  ],
+  "browser_roster": "n/a"
+ },
+ {
+  "id": "M12",
+  "file": "examples/Roster.lean",
+  "what": "a second node with id=result (in the legend)",
+  "proofs": [
+   false,
+   14.9,
+   [
+    "RosterScreen.lean:43:31: `simp` made no progress",
+    "RosterScreen.lean:43:6: Type mismatch",
+    "RosterScreen.lean:78:0: ❌️ Docstring on `#guard_msgs` does not match generated message:"
+   ]
+  ],
+  "native_todomvc": "n/a",
+  "browser_roster": [
+   true,
+   {
+    "passed": 84,
+    "failed": [],
+    "nfailed": 0,
+    "errors": []
+   }
+  ]
+ }
+]

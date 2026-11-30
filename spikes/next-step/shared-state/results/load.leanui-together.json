@@ -1,0 +1,98 @@
+[
+ {
+  "name": "static index.html (2.9 kB)",
+  "conc": 1,
+  "rps": 728,
+  "p50ms": 1.29,
+  "p99ms": 2.95,
+  "bad": 0
+ },
+ {
+  "name": "static index.html (2.9 kB)",
+  "conc": 16,
+  "rps": 1217,
+  "p50ms": 13.08,
+  "p99ms": 25.08,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 0",
+  "conc": 1,
+  "rps": 525,
+  "p50ms": 1.79,
+  "p99ms": 3.44,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 0",
+  "conc": 16,
+  "rps": 803,
+  "p50ms": 19.79,
+  "p99ms": 27.79,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 1000",
+  "conc": 1,
+  "rps": 490,
+  "p50ms": 1.98,
+  "p99ms": 3.34,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 1000",
+  "conc": 16,
+  "rps": 820,
+  "p50ms": 19.46,
+  "p99ms": 27.68,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 10000",
+  "conc": 1,
+  "rps": 504,
+  "p50ms": 1.92,
+  "p99ms": 3.14,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 10000",
+  "conc": 16,
+  "rps": 767,
+  "p50ms": 20.91,
+  "p99ms": 28.51,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 50000",
+  "conc": 1,
+  "rps": 310,
+  "p50ms": 3.07,
+  "p99ms": 6.15,
+  "bad": 0
+ },
+ {
+  "name": "idle poll, log 50000",
+  "conc": 16,
+  "rps": 460,
+  "p50ms": 35.15,
+  "p99ms": 47.52,
+  "bad": 0
+ },
+ {
+  "name": "poll + 1 duplicate op, log 50000",
+  "conc": 1,
+  "rps": 188,
+  "p50ms": 5.13,
+  "p99ms": 8.64,
+  "bad": 0
+ },
+ {
+  "name": "catch-up from 0 (5,000 entries per reply), log 50000",
+  "conc": 1,
+  "rps": 215,
+  "p50ms": 4.41,
+  "p99ms": 8.15,
+  "bad": 0
+ }
+]

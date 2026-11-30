@@ -1,0 +1,21 @@
+leanui syntax tests
+  attributes: 36 passed
+  properties: 18 passed
+  events: 16 passed
+  text: 36 passed
+  children: 46 passed
+  fragments: 11 passed
+  class and style: 48 passed
+  optional attributes and splices: 12 passed
+  keys: 4 passed
+  namespaces: 15 passed
+  components: 29 passed
+  term positions: 14 passed
+  ordinary Lean: 7 passed
+  counter example: 24 passed
+  engine (DOM model): 12 passed
+  .lake/build/ir/tests/Syntax.c: runtime initializer calls [Init, leanui_LeanUI, leanui_LeanUI_Testing_Harness, leanui_Counter]
+  .lake/build/ir/Counter.c: runtime initializer calls [Init, leanui_LeanUI]
+  /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-proved-ssr-front-door/repo/.lake/build/bin/leanui-syntax-tests: 3749424 bytes, no Lean initializers, no template code
+  zero runtime cost: 12 passed
+all 340 checks passed

@@ -1,0 +1,14 @@
+Counter: 200 walks × 200 events = 40000 states in 373 ms (107238 states/s), 1 distinct violations
+  <input class=""> has no label   (first seen at step 0; shrunk to 0 events)
+Notes: 200 walks × 200 events = 40000 states in 253 ms (158102 states/s), 0 distinct violations
+TodoMVC: 500 walks × 200 events = 100000 states in 1416 ms (70621 states/s), 3 distinct violations
+  <input class="toggle"> has no label   (first seen at step 17; shrunk to 2 events)
+  <button class="destroy"> has no accessible name   (first seen at step 17; shrunk to 2 events)
+  <input class="edit"> has no label   (first seen at step 40; shrunk to 3 events)
+Site /: 200 walks × 200 events = 40000 states in 1234 ms (32414 states/s), 1 distinct violations
+  <input class=""> has no label   (first seen at step 0; shrunk to 0 events)
+Site /examples: 200 walks × 200 events = 40000 states in 1585 ms (25236 states/s), 4 distinct violations
+  <input class=""> has no label   (first seen at step 0; shrunk to 0 events)
+  <input class="toggle"> has no label   (first seen at step 17; shrunk to 2 events)
+  <button class="destroy"> has no accessible name   (first seen at step 17; shrunk to 2 events)
+  <input class="edit"> has no label   (first seen at step 25; shrunk to 3 events)

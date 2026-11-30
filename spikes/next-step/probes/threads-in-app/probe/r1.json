@@ -1,0 +1,132 @@
+{
+ "loadavg": [
+  1.58,
+  1.21,
+  1.31
+ ],
+ "mp": "4",
+ "inputs": 30,
+ "modes": {
+  "main": {
+   "bootMs": 144,
+   "openMs": 300,
+   "drag": {
+    "wallMs": 2164.8,
+    "inputDispatchBlockedMs": 2079.9,
+    "lastInputToSettledMs": 3.4,
+    "previewsDrawn": 30,
+    "sliderClobbers": 0,
+    "finalValue": "7",
+    "frames": 30,
+    "maxGapMs": 116.7,
+    "gapsOver50ms": 28,
+    "longTasks": 30,
+    "longTaskMs": 2135,
+    "longestTaskMs": 103,
+    "lane": null
+   },
+   "cheapClick": {
+    "medianMs": 0.6,
+    "maxMs": 1.8
+   },
+   "applyBlur": {
+    "ms": 924,
+    "frames": 34,
+    "maxGapMs": 50,
+    "gapsOver50ms": 0,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "longestTaskMs": 0
+   },
+   "status": "Blur 7px done",
+   "errors": []
+  },
+  "worker": {
+   "bootMs": 153,
+   "openMs": 255,
+   "drag": {
+    "wallMs": 2080.5,
+    "inputDispatchBlockedMs": 2.2,
+    "lastInputToSettledMs": 1584.6,
+    "previewsDrawn": 30,
+    "sliderClobbers": 14,
+    "finalValue": "7",
+    "frames": 123,
+    "maxGapMs": 33.3,
+    "gapsOver50ms": 0,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "longestTaskMs": 0,
+    "lane": {
+     "sent": 30,
+     "conflatedAway": 0,
+     "replies": 30,
+     "leanMs": 2055.3,
+     "applyMsOnMain": 36.4,
+     "maxQueue": 24
+    }
+   },
+   "cheapClick": {
+    "medianMs": 0.8,
+    "maxMs": 1
+   },
+   "applyBlur": {
+    "ms": 1085,
+    "frames": 65,
+    "maxGapMs": 16.8,
+    "gapsOver50ms": 0,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "longestTaskMs": 0
+   },
+   "status": "Blur 7px done",
+   "errors": []
+  },
+  "conflate": {
+   "bootMs": 163,
+   "openMs": 266,
+   "drag": {
+    "wallMs": 613.9,
+    "inputDispatchBlockedMs": 1.3,
+    "lastInputToSettledMs": 118.7,
+    "previewsDrawn": 8,
+    "sliderClobbers": 2,
+    "finalValue": "7",
+    "frames": 36,
+    "maxGapMs": 16.7,
+    "gapsOver50ms": 0,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "longestTaskMs": 0,
+    "lane": {
+     "sent": 8,
+     "conflatedAway": 22,
+     "replies": 8,
+     "leanMs": 572,
+     "applyMsOnMain": 11.1,
+     "maxQueue": 1
+    }
+   },
+   "cheapClick": {
+    "medianMs": 1,
+    "maxMs": 4.7
+   },
+   "applyBlur": {
+    "ms": 1318,
+    "frames": 78,
+    "maxGapMs": 33.4,
+    "gapsOver50ms": 0,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "longestTaskMs": 0
+   },
+   "status": "Blur 7px done",
+   "errors": []
+  }
+ },
+ "loadavgEnd": [
+  1.49,
+  1.2,
+  1.31
+ ]
+}

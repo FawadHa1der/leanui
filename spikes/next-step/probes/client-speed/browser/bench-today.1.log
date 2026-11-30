@@ -1,0 +1,32 @@
+chromium create1k   leanui   {"total":60.27,"script":10.15,"render":49.62}
+chromium create1k   vanilla  {"total":48.42,"script":4.6,"render":43.81}
+chromium replace1k  leanui   {"total":85.87,"script":23.97,"render":62.13}
+chromium replace1k  vanilla  {"total":89.68,"script":12.13,"render":72.56}
+chromium update10th leanui   {"total":17.17,"script":3.9,"render":13.27}
+chromium update10th vanilla  {"total":10.13,"script":0.25,"render":9.89}
+chromium select     leanui   {"total":3.31,"script":1.01,"render":2.37}
+chromium select     vanilla  {"total":2.51,"script":0.09,"render":2.45}
+chromium swap       leanui   {"total":17.72,"script":2.64,"render":14.86}
+chromium swap       vanilla  {"total":13.42,"script":0.16,"render":13.08}
+chromium remove     leanui   {"total":16.15,"script":1.33,"render":14.81}
+chromium remove     vanilla  {"total":13.97,"script":0.15,"render":13.83}
+chromium create10k  leanui   {"total":745.15,"script":136.04,"render":595.14}
+chromium create10k  vanilla  {"total":639.98,"script":61.33,"render":583.61}
+chromium append1k   leanui   {"total":86.32,"script":21.77,"render":62.04}
+chromium append1k   vanilla  {"total":70,"script":5.46,"render":64.54}
+chromium clear1k    leanui   {"total":9.21,"script":8.26,"render":0.94}
+chromium clear1k    vanilla  {"total":5.93,"script":5.15,"render":0.76}
+
+## chromium 157.0.8103.78  (median of 7 runs; identical tables: true)
+
+| operation | leanui total | leanui script | leanui render | vanilla total | vanilla script | vanilla render | leanui/vanilla (total) |
+|---|---|---|---|---|---|---|---|
+| create 1,000 rows | 60.27 ms | 10.15 ms | 49.62 ms | 48.42 ms | 4.60 ms | 43.81 ms | 1.24× |
+| replace all 1,000 rows | 85.87 ms | 23.97 ms | 62.13 ms | 89.68 ms | 12.13 ms | 72.56 ms | 0.96× |
+| update every 10th of 1,000 rows | 17.17 ms | 3.90 ms | 13.27 ms | 10.13 ms | 0.25 ms | 9.89 ms | 1.69× |
+| highlight a row (of 1,000) | 3.31 ms | 1.01 ms | 2.37 ms | 2.51 ms | 0.09 ms | 2.45 ms | 1.32× |
+| swap 2 of 1,000 rows | 17.72 ms | 2.64 ms | 14.86 ms | 13.42 ms | 0.16 ms | 13.08 ms | 1.32× |
+| remove one of 1,000 rows | 16.15 ms | 1.33 ms | 14.81 ms | 13.97 ms | 0.15 ms | 13.83 ms | 1.16× |
+| create 10,000 rows | 745.15 ms | 136.04 ms | 595.14 ms | 639.98 ms | 61.33 ms | 583.61 ms | 1.16× |
+| append 1,000 rows to 1,000 | 86.32 ms | 21.77 ms | 62.04 ms | 70.00 ms | 5.46 ms | 64.54 ms | 1.23× |
+| clear 1,000 rows | 9.21 ms | 8.26 ms | 0.94 ms | 5.93 ms | 5.15 ms | 0.76 ms | 1.55× |

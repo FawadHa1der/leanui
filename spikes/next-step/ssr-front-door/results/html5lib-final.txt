@@ -1,0 +1,13 @@
+html5lib-tests tokenizer cases that start in the Data state: 6700
+  domjs.test                     cases     5  model answers     1  agree     1
+  entities.test                  cases    80  model answers     0  agree     0
+  namedEntities.test             cases  4210  model answers     4  agree     4
+  numericEntities.test           cases   336  model answers     0  agree     0
+  pendingSpecChanges.test        cases     1  model answers     0  agree     0
+  test1.test                     cases    56  model answers     4  agree     4
+  test2.test                     cases    46  model answers     4  agree     4
+  test3.test                     cases  1557  model answers   220  agree   220
+  test4.test                     cases    85  model answers     6  agree     6
+  unicodeChars.test              cases   323  model answers   322  agree   322
+  unicodeCharsProblematic.test   cases     1  model answers     0  agree     0
+model answers: 561  agree with the expected tokens: 561  disagree: 0

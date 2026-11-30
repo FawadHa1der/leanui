@@ -1,0 +1,10 @@
+INTERNAL PANIC: out of memory
+leanui-props (seed 20261018, factor 4)
+[gen]
+  2000 trees: 49 nodes on average (max 216), depth up to 6, fan-out up to 8
+  child lists (≥2): 18737, keyed 5255, keyed with a duplicate key 287; lazy nodes 10591 (877 pinned); SVG elements 12577, MathML 3297; empty texts 2535; properties 9693
+  listeners: change 3241, click 3335, dblclick 3293, focusout 3329, input 3183, keydown 3205, mouseenter 3388, submit 3342
+  edits: setAttr 8772, setText 5335, wrapLazy 3957, insert 3519, rotateAttrs 3513, setOn 2728, replace 2339, unwrapLazy 1462, pin 1256, setProp 1090, retag 1060, delete 1027, setKey 785, delAttr 736, keyAll 571, unkeyAll 363, move 346, delOn 276, swap 245, unpin 185, reverse 141, renamespace 108, rotate 100, delProp 86
+  ok: 2000 trees, coverage complete (0.73 s)
+[diff]
+  FAIL diff case 28 (seed 20261018): edit 16 (rotate): re-patching the same view forced 5 lazy thunks

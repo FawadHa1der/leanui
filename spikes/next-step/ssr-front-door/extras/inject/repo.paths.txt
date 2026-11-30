@@ -1,0 +1,10 @@
+/a/../b => none some (LeanUI.Server.Url.Refusal.traversal)
+/a/%2e%2e/b => none some (LeanUI.Server.Url.Refusal.traversal)
+/a/%2E%2e%2fb => none some (LeanUI.Server.Url.Refusal.traversal)
+/a/..%5cb => none some (LeanUI.Server.Url.Refusal.badChar)
+/a/%00 => none some (LeanUI.Server.Url.Refusal.badChar)
+/a/.%2e/b => none some (LeanUI.Server.Url.Refusal.traversal)
+/a/...//b => some #["a", "...", "b"] none
+/a/%c0%ae%c0%ae/b => none some (LeanUI.Server.Url.Refusal.badEncoding)
+/a/．．/b => some #["a", "．．", "b"] none
+/C:/x => none some (LeanUI.Server.Url.Refusal.badChar)

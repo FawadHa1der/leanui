@@ -1,0 +1,68 @@
+--- a/LeanUI/Patch.lean
++++ b/LeanUI/Patch.lean
+@@ -99,30 +99,13 @@
+ it needs to see them from other modules. -/
+ 
+ /-- Append a little-endian `u32`. -/
+-@[extern c inline "({ lean_object *a_ = #1; uint32_t x_ = #2; size_t n_ = lean_sarray_size(a_); \
+-  if (LEAN_LIKELY(lean_is_exclusive(a_) && lean_sarray_capacity(a_) - n_ >= 4)) { \
+-    uint8_t *p_ = lean_sarray_cptr(a_) + n_; \
+-    p_[0] = (uint8_t)x_; p_[1] = (uint8_t)(x_ >> 8); p_[2] = (uint8_t)(x_ >> 16); p_[3] = (uint8_t)(x_ >> 24); \
+-    lean_to_sarray(a_)->m_size = n_ + 4; \
+-  } else { \
+-    a_ = lean_byte_array_push(a_, (uint8_t)x_); a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 8)); \
+-    a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 16)); a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 24)); \
+-  } a_; })", expose]
++@[expose]
+ def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
+   b |>.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
+ 
+ /-- Append a string's UTF-8 bytes: `b ++ s.toUTF8`, but copied straight from the string object
+ (one `memcpy`, no intermediate `ByteArray`). -/
+-@[extern c inline "({ lean_object *a_ = #1; lean_object *s_ = #2; size_t n_ = lean_sarray_size(a_); \
+-  size_t k_ = lean_string_size(s_) - 1; \
+-  if (LEAN_LIKELY(lean_is_exclusive(a_) && lean_sarray_capacity(a_) - n_ >= k_)) { \
+-    __builtin_memcpy(lean_sarray_cptr(a_) + n_, lean_string_cstr(s_), k_); lean_to_sarray(a_)->m_size = n_ + k_; \
+-  } else { \
+-    extern lean_object *lean_string_to_utf8(lean_object *); \
+-    extern lean_object *lean_byte_array_copy_slice(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, uint8_t); \
+-    lean_object *t_ = lean_string_to_utf8(s_); \
+-    a_ = lean_byte_array_copy_slice(t_, lean_box(0), a_, lean_box(n_), lean_box(k_), 0); lean_dec_ref(t_); \
+-  } a_; })", expose]
++@[expose]
+ def appendUtf8 (b : ByteArray) (s : @& String) : ByteArray := b ++ s.toUTF8
+ 
+ /-- A command buffer under construction, plus the session's interned names. -/
+--- a/tests/Perf.lean
++++ b/tests/Perf.lean
+@@ -6,12 +6,16 @@
+ /-! Native cost of the Lean side of each benchmark operation: update + view + diff + command
+ encoding, with no DOM (the buffer is dropped). The upper bound on what wasm can do. -/
+ 
++/-- FNV-1a over the encoded update: the bytes a host would receive. -/
++def digest (b : ByteArray) : UInt64 := b.foldl (fun h x => (h ^^^ x.toUInt64) * 1099511628211) 14695981039346656037
++
+ def timeIt (p : Program Bench.Model Bench.Msg) (label : String) (reps : Nat) (st : State Bench.Model Bench.Msg)
+     (msgsOf : Bench.Model → Array Bench.Msg)
+     (setup : Array Bench.Msg := #[]) : IO (State Bench.Model Bench.Msg) := do
+   let mut st := st
+   let mut ts : Array Nat := #[]
+   let mut words := 0
++  let mut dig : UInt64 := 0
+   for _ in [0:reps] do
+     if !setup.isEmpty then
+       st := ((stepMsgs p setup).run st).2
+@@ -23,11 +27,12 @@
+     st ← IO.lazyPure fun _ => ((stepMsgs p msgs).run cur).2
+     let t1 ← IO.monoNanosNow
+     words := st.diff.buf.ops.size / 4
++    dig := digest st.diff.buf.encode
+     st := { st with diff := { st.diff with buf := st.diff.buf.reset } }
+     ts := ts.push (t1 - t0)
+   let sorted := ts.qsort (· < ·)
+   let med := sorted[sorted.size / 2]!
+-  IO.println s!"  {label.pushn ' ' (12 - label.length)} {Float.ofNat med / 1e6} ms  ({words} words)"
++  IO.println s!"  {label.pushn ' ' (12 - label.length)} {Float.ofNat med / 1e6} ms  ({words} words, digest {dig})"
+   return st
+ 
+ /-- `leanui-perf loop N`: N select updates on 1,000 rows, for a profiler. -/

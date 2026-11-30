@@ -1,0 +1,52 @@
+Mon Nov 30 19:01:58 UTC 2026
+lean-poll seed 1 exit 0 checks 15 failed 0
+lean-poll seed 2 exit 0 checks 15 failed 0
+lean-poll seed 3 exit 0 checks 15 failed 0
+lean-long seed 6 exit 0 checks 15 failed 0
+lean-long seed 7 exit 0 checks 15 failed 0
+lean-long seed 10 exit 0 checks 15 failed 0
+workerd-poll seed 5 exit 0 checks 15 failed 0
+workerd-poll seed 8 exit 0 checks 15 failed 0
+lean-fast-poll seed 9 exit 0 checks 15 failed 0
+done
+--- load leanui-together
+{"name":"static index.html (2.9 kB)","conc":1,"rps":728,"p50ms":1.29,"p99ms":2.95,"bad":0}
+{"name":"static index.html (2.9 kB)","conc":16,"rps":1217,"p50ms":13.08,"p99ms":25.08,"bad":0}
+{"name":"idle poll, log 0","conc":1,"rps":525,"p50ms":1.79,"p99ms":3.44,"bad":0}
+{"name":"idle poll, log 0","conc":16,"rps":803,"p50ms":19.79,"p99ms":27.79,"bad":0}
+{"name":"idle poll, log 1000","conc":1,"rps":490,"p50ms":1.98,"p99ms":3.34,"bad":0}
+{"name":"idle poll, log 1000","conc":16,"rps":820,"p50ms":19.46,"p99ms":27.68,"bad":0}
+{"name":"idle poll, log 10000","conc":1,"rps":504,"p50ms":1.92,"p99ms":3.14,"bad":0}
+{"name":"idle poll, log 10000","conc":16,"rps":767,"p50ms":20.91,"p99ms":28.51,"bad":0}
+{"name":"idle poll, log 50000","conc":1,"rps":310,"p50ms":3.07,"p99ms":6.15,"bad":0}
+{"name":"idle poll, log 50000","conc":16,"rps":460,"p50ms":35.15,"p99ms":47.52,"bad":0}
+{"name":"poll + 1 duplicate op, log 50000","conc":1,"rps":188,"p50ms":5.13,"p99ms":8.64,"bad":0}
+{"name":"catch-up from 0 (5,000 entries per reply), log 50000","conc":1,"rps":215,"p50ms":4.41,"p99ms":8.15,"bad":0}
+--- stress leanui-together
+{"clients":32,"opsPerClient":400,"requests":10368,"non200":0,"seconds":36.2,"logLength":12800,"expected":12800,"entriesOutOfPlace":0,"everyClientComplete":true}
+stress exit 0
+--- load leanui-together-fast
+{"name":"static index.html (2.9 kB)","conc":1,"rps":672,"p50ms":1.38,"p99ms":3.53,"bad":0}
+{"name":"static index.html (2.9 kB)","conc":16,"rps":1088,"p50ms":14.44,"p99ms":24.49,"bad":0}
+{"name":"idle poll, log 0","conc":1,"rps":472,"p50ms":1.99,"p99ms":4.39,"bad":0}
+{"name":"idle poll, log 0","conc":16,"rps":762,"p50ms":20.64,"p99ms":29.89,"bad":0}
+{"name":"idle poll, log 1000","conc":1,"rps":554,"p50ms":1.75,"p99ms":2.69,"bad":0}
+{"name":"idle poll, log 1000","conc":16,"rps":854,"p50ms":18.78,"p99ms":24.83,"bad":0}
+{"name":"idle poll, log 10000","conc":1,"rps":520,"p50ms":1.84,"p99ms":3.37,"bad":0}
+{"name":"idle poll, log 10000","conc":16,"rps":795,"p50ms":20.14,"p99ms":27.44,"bad":0}
+{"name":"idle poll, log 50000","conc":1,"rps":546,"p50ms":1.77,"p99ms":3.08,"bad":0}
+{"name":"idle poll, log 50000","conc":16,"rps":859,"p50ms":18.67,"p99ms":24.32,"bad":0}
+{"name":"poll + 1 duplicate op, log 50000","conc":1,"rps":553,"p50ms":1.74,"p99ms":2.83,"bad":0}
+{"name":"catch-up from 0 (5,000 entries per reply), log 50000","conc":1,"rps":337,"p50ms":2.81,"p99ms":4.6,"bad":0}
+--- stress leanui-together-fast
+{"clients":32,"opsPerClient":400,"requests":10368,"non200":0,"seconds":16,"logLength":12800,"expected":12800,"entriesOutOfPlace":0,"everyClientComplete":true}
+stress exit 0
+--- parked
+{"tabs":100,"poll300":{"requests":1984,"serverCpuMsPer6s":5020},"parked":{"answeredWhileIdle":0,"serverCpuMsPer6s":200,"rssMB":17.8},"wake":{"answered":100,"medianMs":46,"maxMs":52,"serverCpuMs":90}}
+{"tabs":1000,"poll300":{"requests":4388,"serverCpuMsPer6s":15840},"parked":{"answeredWhileIdle":0,"serverCpuMsPer6s":2340,"rssMB":428.4},"wake":{"answered":1000,"medianMs":535,"maxMs":570,"serverCpuMs":1260}}
+--- sim
+seed 1 native exit 0 6.916720036 s; wasm64 exit 0 16.170854031 s; outputs identical; hash 18333503649767517514
+seed 2 native exit 0 6.763594541 s; wasm64 exit 0 17.256602910 s; outputs identical; hash 5722517440168238756
+seed 3 native exit 0 7.159536439 s; wasm64 exit 0 16.771971435 s; outputs identical; hash 14276460597720012246
+Mon Nov 30 19:09:52 UTC 2026
+ALL-DONE

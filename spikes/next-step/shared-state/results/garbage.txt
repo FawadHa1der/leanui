@@ -1,0 +1,4 @@
+log entries 30 (2 honest + 28 from the hostile client)
+tab ann: "0: mallory; 1: bob, eve; 2: ann; 3: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" seen 30 rows over capacity 0
+tab bob = tab ann: true | = native replay on the server: true | page errors: 0
+seats taken per shift (from the table): ["1/1","2/2","1/2","3/3"] caps [1,2,2,3]

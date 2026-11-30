@@ -1,0 +1,13 @@
+[
+{"name":"nul","html":"<div title=\"a\u0000b\">x\u0000y</div>"}
+,{"name":"style","html":"<style>a &gt; b { color: red }</style>"}
+,{"name":"attrname","html":"<div>hi</div>"}
+,{"name":"attrname2","html":"<div>hi</div>"}
+,{"name":"tagname","html":"<x-invalid></x-invalid>"}
+,{"name":"text","html":"<div data-a=\"&quot;&gt;&lt;script&gt;window.__pwned=3&lt;/script&gt;\">&lt;/div&gt;&lt;script&gt;window.__pwned=4&lt;/script&gt;</div>"}
+,{"name":"textarea","html":"<textarea>&lt;/textarea&gt;&lt;img src=x onerror=window.__pwned=5&gt;</textarea>"}
+,{"name":"script","html":"<script>if (1 &lt; 2) window.__ran = 1</script>"}
+,{"name":"title","html":"<title>a &lt; b &amp; c</title>"}
+,{"name":"ff","html":"<div>a\u000cb</div>"}
+,{"name":"bom","html":"<div>﻿a</div>"}
+]

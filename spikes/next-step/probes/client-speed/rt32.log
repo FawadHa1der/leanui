@@ -1,0 +1,7 @@
+-rw-r--r-- 1 root root 525636 Nov 30 15:29 rt32/lib/lean/libleanrt.a
+-rw-r--r-- 1 root root 174106 Nov 30 15:29 rt32/libuv/src/libuv/libuv.a
+done 785
+
+real	2m13.742s
+user	4m49.638s
+sys	0m31.099s

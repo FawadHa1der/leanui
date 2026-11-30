@@ -1,0 +1,6 @@
+chromium 157.0.8103.78
+victim, offline, after her click : tab #1 · confirmed: 0 · pending: 1 · round trips: 1 · replays: 0 · failed requests: 0 | 0: ann; 1: ; 2: ; 3: 
+forged request under id 1        : 200 "856099317 0\n1 0 t 3 mallory"
+victim, back online              : tab #1 · confirmed: 1 · pending: 0 · round trips: 2 · replays: 0 · failed requests: 1 | 0: ; 1: ; 2: ; 3: mallory
+server log                       : "856099317 0\n1 0 t 3 mallory"
+her click is in the log          : false | still pending: 0

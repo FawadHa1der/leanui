@@ -1,0 +1,2 @@
+[ {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"},
+  {"edit":["<h1>Web UIs, written in Lean 4.</h1>","<h1>Hot UIs, written in Lean 4.</h1>"],"note":"view: hero heading"}, {"cmd":"r"}, {"cmd":"r"}, {"cmd":"p"} ]

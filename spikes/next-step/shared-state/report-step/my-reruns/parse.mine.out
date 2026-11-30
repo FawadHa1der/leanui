@@ -1,0 +1,11 @@
+{"name":"nul","html":"<div title=\"a\u0000b\">x\u0000y</div>","pwned":null,"ran":null,"tree":[{"e":"div","a":[["title","a�b"]],"k":[{"t":"xy"}]}]}
+{"name":"style","html":"<style>a &gt; b { color: red }</style>","pwned":null,"ran":null,"tree":[{"e":"style","a":[],"k":[{"t":"a &gt; b { color: red }"}]}]}
+{"name":"attrname","html":"<div x onmouseover=alert(1) y=\"v\">hi</div>","pwned":null,"ran":null,"tree":[{"e":"div","a":[["x",""],["onmouseover","alert(1)"],["y","v"]],"k":[{"t":"hi"}]}]}
+{"name":"attrname2","html":"<div a><img src=x onerror=window.__pwned=1 b=\"v\">hi</div>","pwned":1,"ran":null,"tree":[{"e":"div","a":[["a",""]],"k":[{"e":"img","a":[["src","x"],["onerror","window.__pwned=1"],["b","v"]],"k":[]},{"t":"hi"}]}]}
+{"name":"tagname","html":"<img src=x onerror=window.__pwned=2></img src=x onerror=window.__pwned=2>","pwned":2,"ran":null,"tree":[{"e":"img","a":[["src","x"],["onerror","window.__pwned=2"]],"k":[]}]}
+{"name":"text","html":"<div data-a=\"&quot;&gt;&lt;script&gt;window.__pwned=3&lt;/script&gt;\">&lt;/div&gt;&lt;script&gt;window.__pwned=4&lt;/script&gt;</div>","pwned":null,"ran":null,"tree":[{"e":"div","a":[["data-a","\"><script>window.__pwned=3</script>"]],"k":[{"t":"</div><script>window.__pwned=4</script>"}]}]}
+{"name":"textarea","html":"<textarea>&lt;/textarea&gt;&lt;img src=x onerror=window.__pwned=5&gt;</textarea>","pwned":null,"ran":null,"tree":[{"e":"textarea","a":[],"k":[{"t":"</textarea><img src=x onerror=window.__pwned=5>"}]}]}
+{"name":"script","html":"<script>if (1 &lt; 2) window.__ran = 1</script>","pwned":null,"ran":null,"tree":[{"e":"script","a":[],"k":[{"t":"if (1 &lt; 2) window.__ran = 1"}]}]}
+{"name":"title","html":"<title>a &lt; b &amp; c</title>","pwned":null,"ran":null,"tree":[{"e":"title","a":[],"k":[{"t":"a < b & c"}]}]}
+{"name":"ff","html":"<div>a\fb</div>","pwned":null,"ran":null,"tree":[{"e":"div","a":[],"k":[{"t":"a\fb"}]}]}
+{"name":"bom","html":"<div>﻿a</div>","pwned":null,"ran":null,"tree":[{"e":"div","a":[],"k":[{"t":"﻿a"}]}]}

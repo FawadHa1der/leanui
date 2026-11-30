@@ -1,0 +1,29 @@
+editor core, native: megapixels per second (median)
+  1 MP (1024×1024): level 1 PNG 3598 KB, stored 4097 KB
+  12 MP (4000×3000): level 1 PNG 41181 KB, stored 46881 KB
+  operation                                         1 MP     12 MP
+  adjust: table (brightness, contrast, curve)      601.0     683.6
+  adjust: table + colour matrix                    192.4     174.6
+  histogram                                        203.7     178.5
+  blur radius 2                                     39.7      36.2
+  blur radius 8                                     15.0      14.2
+  sharpen (amount 1, radius 2)                      16.5      19.8
+  convolve 3×3 (emboss)                             46.2      46.5
+  edge detect (Sobel)                               82.8      76.3
+  rotate 90° clockwise                             189.7     547.5
+  rotate 180°                                      890.0     731.6
+  flip horizontal                                  876.6     828.2
+  flip vertical                                   3324.6    2795.9
+  crop (centre half)                              5914.8    8780.2
+  resize bilinear to 50 %                          338.4     333.0
+  resize bilinear to 150 %                          36.4      35.5
+  box downscale to 1/8 (preview)                   394.9     406.5
+  composite normal 60 %                            124.3      93.6
+  composite overlay 60 %                            69.6      68.2
+  checksum (FNV-1a)                                175.1     172.3
+  PNG encode, stored (level 0)                     117.2     106.8
+  PNG encode, level 1                                7.2       9.1
+  PNG encode, level 6                                5.1       5.4
+  200 dabs, radius 24 (MPix/s of the image)        110.4    1228.7
+  PNG decode (level 1 file)                         24.4      24.1
+  PNG decode (stored file)                         114.5     104.0

@@ -1,0 +1,34 @@
+--- a/lakefile.toml
++++ b/lakefile.toml
+@@ -108,3 +108,31 @@
+ [[lean_exe]]
+ name = "leanui-editor-perf"
+ root = "tests.EditorPerf"
++
++# --- spike: shared state by replay ---
++[[lean_lib]]
++name = "LeanUISync"
++roots = ["LeanUI.Sync", "LeanUI.Sync.App", "LeanUI.Proofs.Sync"]
++
++[[lean_lib]]
++name = "TogetherLib"
++srcDir = "examples"
++roots = ["Together", "TogetherApp", "TogetherProofs"]
++
++[[lean_exe]]
++name = "leanui-together"
++srcDir = "examples"
++root = "TogetherServer"
++
++[[lean_exe]]
++name = "leanui-sync-sim"
++root = "tests.SyncSim"
++
++[[lean_lib]]
++name = "LeanUISyncFast"
++roots = ["LeanUI.Proofs.SyncFast"]
++
++[[lean_exe]]
++name = "leanui-together-fast"
++srcDir = "examples"
++root = "TogetherServerFast"

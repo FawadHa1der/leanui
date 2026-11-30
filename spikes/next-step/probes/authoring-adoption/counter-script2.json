@@ -1,0 +1,3 @@
+[ {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"},
+  {"edit":["<h1>LeanUI counter</h1>","<h1>Broken {n + \"x\"}</h1>"],"note":"a type error"}, {"cmd":"r"}, {"cmd":"e id=inc click"}, {"cmd":"p"},
+  {"edit":["<h1>Broken {n + \"x\"}</h1>","<h1>Fixed</h1>"],"note":"fix it"}, {"cmd":"r"}, {"cmd":"p"} ]

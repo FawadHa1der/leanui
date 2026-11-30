@@ -1,0 +1,10 @@
+seed 1 ids=server-counter: 30000 events, log 8950, accepted 3347, ignored submissions 8354, stale polls 2233; convergence checks 60, failures 0; targeted ops 2474: wrong target 78, target gone 300
+seed 1 ids=client-chosen: 30000 events, log 8885, accepted 3361, ignored submissions 8376, stale polls 2269; convergence checks 60, failures 0; targeted ops 2454: wrong target 0, target gone 326
+seed 2 ids=server-counter: 30000 events, log 9040, accepted 3426, ignored submissions 8101, stale polls 2263; convergence checks 60, failures 0; targeted ops 2553: wrong target 70, target gone 325
+seed 2 ids=client-chosen: 30000 events, log 8985, accepted 3430, ignored submissions 8091, stale polls 2272; convergence checks 60, failures 0; targeted ops 2532: wrong target 0, target gone 307
+seed 3 ids=server-counter: 30000 events, log 9039, accepted 3325, ignored submissions 8208, stale polls 2191; convergence checks 60, failures 0; targeted ops 2460: wrong target 67, target gone 329
+seed 3 ids=client-chosen: 30000 events, log 8988, accepted 3322, ignored submissions 8226, stale polls 2212; convergence checks 60, failures 0; targeted ops 2421: wrong target 0, target gone 322
+
+real	0m40.298s
+user	0m39.910s
+sys	0m0.007s

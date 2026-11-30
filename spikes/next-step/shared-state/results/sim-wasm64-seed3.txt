@@ -1,0 +1,4 @@
+events 1000000 acts 299409 submissions 840572 accepted before the final flush 172686 ignored (duplicate or out of order) 667886 replays over foreign entries 65276
+replies 175386 without progress 98166 log entries 299409 polls 201154 mean log length at a poll 88
+views checked 474795 invalid 0; nothing-lost checks 4000 failed 0; convergence checks 4000 failed 0
+hash 14276460597720012246

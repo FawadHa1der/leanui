@@ -1,0 +1,9 @@
+leanui tests
+  encoding primitives: ok
+  render: ok
+  planner list model, 20000 random pairs: ok
+  counter: ok
+  lazy: ok
+  keyed lazy rows with equal deps (key compared like a dependency): ok
+  childless elements share one empty array: ok
+uncaught exception: for, inline update: 2 small objects for 0 iterations, 3 for 1,000 (want 0 more per iteration)

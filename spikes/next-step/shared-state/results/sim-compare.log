@@ -1,0 +1,3 @@
+seed 1 native exit 0 7.345155627 s; wasm64 exit 0 17.954013074 s; outputs identical; hash 18333503649767517514
+seed 2 native exit 0 9.631786457 s; wasm64 exit 0 19.232776453 s; outputs identical; hash 5722517440168238756
+seed 3 native exit 0 8.109366946 s; wasm64 exit 0 18.182191255 s; outputs identical; hash 14276460597720012246

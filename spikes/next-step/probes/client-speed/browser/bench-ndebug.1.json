@@ -1,0 +1,76 @@
+{
+ "date": "2026-11-30T15:37:55.089Z",
+ "runs": 7,
+ "engines": {
+  "chromium": {
+   "version": "157.0.8103.78",
+   "cpu": {
+    "create1k": {
+     "leanui": {
+      "total": 59.48,
+      "script": 7.43,
+      "render": 50.54
+     }
+    },
+    "replace1k": {
+     "leanui": {
+      "total": 78.98,
+      "script": 18.65,
+      "render": 59.46
+     }
+    },
+    "update10th": {
+     "leanui": {
+      "total": 11.07,
+      "script": 1.97,
+      "render": 9.19
+     }
+    },
+    "select": {
+     "leanui": {
+      "total": 2.93,
+      "script": 0.83,
+      "render": 2.07
+     }
+    },
+    "swap": {
+     "leanui": {
+      "total": 15.11,
+      "script": 1.89,
+      "render": 13.59
+     }
+    },
+    "remove": {
+     "leanui": {
+      "total": 15.21,
+      "script": 1.13,
+      "render": 14.16
+     }
+    },
+    "create10k": {
+     "leanui": {
+      "total": 613.5,
+      "script": 80.23,
+      "render": 534.02
+     }
+    },
+    "append1k": {
+     "leanui": {
+      "total": 86.01,
+      "script": 15.32,
+      "render": 66.23
+     }
+    },
+    "clear1k": {
+     "leanui": {
+      "total": 12.55,
+      "script": 11.54,
+      "render": 1.19
+     }
+    }
+   },
+   "memory": {},
+   "startup": {}
+  }
+ }
+}

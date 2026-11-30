@@ -1,0 +1,18 @@
+# Judge probe: LeanUI's server tests built on Lean 4.36.0 from a scratch copy of the sources (B).
+name = "leanui-server436B"
+defaultTargets = ["leanui-server-tests"]
+
+[[lean_lib]]
+name = "LeanUI"
+srcDir = "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/judge-skeptic/crash/srcB"
+roots = ["LeanUI"]
+
+[[lean_lib]]
+name = "Examples"
+srcDir = "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/judge-skeptic/crash/srcB/examples"
+roots = ["Site", "Counter", "TodoMVC"]
+
+[[lean_exe]]
+name = "leanui-server-tests"
+srcDir = "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/judge-skeptic/crash/srcB"
+root = "tests.Server"

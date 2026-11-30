@@ -1,0 +1,14 @@
+emcmake: cmake /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/iris/lean-threads/ext/fork/src -B rt32 -DSTAGE=1 -DPREV_STAGE=/root/.elan/toolchains/leanprover--lean4---v4.34.0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_AR=/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/iris/lean-threads/ext/emsdk/upstream/emscripten/emar -DUSE_GMP=OFF -DMMAP=OFF -DUSE_MIMALLOC=OFF -DCHECK_OLEAN_VERSION=OFF -DUSE_GITHASH=OFF -DLEAN_PLATFORM_TARGET=wasm32-unknown-emscripten -DEMSCRIPTEN_INITIAL_MEMORY=134217728 -DEMSCRIPTEN_MAXIMUM_MEMORY=4294967296 -DMULTI_THREAD=OFF -DLEAN_WASM_THREADS=OFF -DCMAKE_TOOLCHAIN_FILE=/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/iris/lean-threads/ext/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake -DCMAKE_CROSSCOMPILING_EMULATOR=/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/iris/lean-threads/ext/emsdk/node/24.19.0_64bit/bin/node in directory /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/client-speed
+-- 32-bit machine detected
+-- Disabled multi-thread support, it will not be safe to run multiple threads in parallel
+CMake Warning at CMakeLists.txt:533 (message):
+  Failed to find ccache, prepare for longer and redundant builds...
+
+
+CMake Warning at CMakeLists.txt:591 (message):
+  Disabling LLVM support
+
+
+-- Configuring done (1.1s)
+-- Generating done (0.1s)
+-- Build files have been written to: /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/client-speed/rt32

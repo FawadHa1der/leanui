@@ -1,0 +1,13 @@
+@Nat.repr_inj : ∀ {m n : Nat}, m.repr = n.repr ↔ m = n
+L1.lean:47:33: warning: Variable name `k` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _k
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+L1.lean:47:53: warning: Variable name `deps` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _deps
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`

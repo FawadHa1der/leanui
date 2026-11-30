@@ -1,0 +1,22 @@
+--- a/examples/Counter.lean
++++ b/examples/Counter.lean
+@@ -16,7 +16,7 @@
+ 
+ def view (n : Int) : Html Msg :=
+   <main class="counter">
+-    <h1>LeanUI counter</h1>
++    <h1>LeanUI counter 13</h1>
+     <p>
+       <button id="dec" onClick={.dec}>−</button>
+       <output id="value" class={if n < 0 then "neg" else "pos"}>{n}</output>
+--- a/examples/Site.lean
++++ b/examples/Site.lean
+@@ -167,7 +167,7 @@
+ def home (m : Model) : Html Msg :=
+   <main class="home">
+     <section class="hero">
+-      <h1>Web UIs, written in Lean 4.</h1>
++      <h1>Web UIs, written in Lean 4 v2.</h1>
+       <p class="lead">
+         A model, an update function and a view: plain Lean values, type-checked like the rest of
+         your code. LeanUI compiles them to WebAssembly (wasm64), drives the DOM with a compact

@@ -1,0 +1,32 @@
+'LeanUI.Screen.flat' does not depend on any axioms
+V3.lean:86:63: warning: This simp argument is unused:
+  Attr.checked
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [viewTodo, clicks, flat, flatArr, flatList, Attr.onCheck, Attr.onDblClick, Attr.onClick, Attr.cls,
+    Attr.value, Attr.onInput, Attr.onKeyDown, Attr.onBlur, Attr.classes]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+V3.lean:87:4: warning: This simp argument is unused:
+  Attr.cls
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [viewTodo, clicks, flat, flatArr, flatList, Attr.checked, Attr.onCheck, Attr.onDblClick, Attr.onClick,
+    Attr.value, Attr.onInput, Attr.onKeyDown, Attr.onBlur, Attr.classes]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+V3.lean:87:14: warning: This simp argument is unused:
+  Attr.value
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [viewTodo, clicks, flat, flatArr, flatList, Attr.checked, Attr.onCheck, Attr.onDblClick, Attr.onClick,
+    Attr.cls, Attr.onInput, Attr.onKeyDown, Attr.onBlur, Attr.classes]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+V3.lean:97:6: warning: This simp argument is unused:
+  clicks_viewTodo
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [attrClicks, Attr.onCheck, Attr.onClick, Attr.onInput, Attr.onKeyDown, Attr.cls, LeanUI.text] at h
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`

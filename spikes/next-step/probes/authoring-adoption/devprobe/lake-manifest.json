@@ -1,0 +1,13 @@
+{"version": "1.2.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "leanui",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../repo",
+   "configFile": "lakefile.toml"}],
+ "name": "devprobe",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

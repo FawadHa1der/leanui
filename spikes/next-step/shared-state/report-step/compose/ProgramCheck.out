@@ -1,0 +1,26 @@
+@Shared.shown_is_run : ∀ {σ μ L ι : Type} (app : Shared σ μ L ι) (flags : String) (msgs : List (Msg ι)),
+  ∃ ss, Client.view app.wire (app.after flags msgs).client = app.wire.run app.wire.init ss
+@Shared.step_good : ∀ {σ μ L ι : Type} (app : Shared σ μ L ι) (x : Msg ι) (m : Model σ L),
+  Model.Good app.wire m → Model.Good app.wire (app.step x m).fst
+Together.Proofs.program_ok : ∀ (flags : String) (msgs : List Together.Msg),
+  Together.Proofs.Ok (LeanUI.Sync.Client.view Together.Seats.wire (Together.app.after flags msgs).client)
+Together.Screen.program_never_over : ∀ (flags : String) (msgs : List Together.Msg) (e : LeanUI.Html Together.Msg),
+  e ∈ LeanUI.Screen.nodes (Together.program.view (Together.app.after flags msgs)) →
+    LeanUI.Screen.attr? "class" e ≠ some "over"
+Together.Screen.screen_never_over : ∀ (evs : List (LeanUI.Sync.Ev String)) (i : Nat) (name : Together.Local)
+  (st : LeanUI.Sync.Status) (e : LeanUI.Html Together.Msg),
+  e ∈
+      LeanUI.Screen.nodes
+        (Together.view name
+          (LeanUI.Sync.Client.view Together.Seats.wire
+            ((LeanUI.Sync.Sys.run Together.Seats.wire (LeanUI.Sync.Sys.init Together.Seats.wire) evs).clients i))
+          st) →
+    LeanUI.Screen.attr? "class" e ≠ some "over"
+Together.Screen.view_take_offered : ∀ (name : Together.Local) (s : Together.Seats.State) (st : LeanUI.Sync.Status)
+  (payload : String) (k' : Nat) (e : LeanUI.Html Together.Msg),
+  e ∈ LeanUI.Screen.nodes (Together.view name s st) → Together.Screen.Offer name st s payload k' e
+'LeanUI.Sync.Shared.shown_is_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Together.Proofs.program_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Together.Screen.program_never_over' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Together.Screen.screen_never_over' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Together.Screen.view_take_offered' depends on axioms: [propext, Classical.choice, Quot.sound]

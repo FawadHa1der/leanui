@@ -1,0 +1,5 @@
+60000 hand-grammar strings, 9885 inside the model (no bad token)
+3000 generated views (the generator of leanui-props' ssr suite, without SVG/MathML, seed 2026)
+  inside the theorem's preconditions: 3000; of those tokenize (render v) = toks v: 3000 (must be all), with a tree-construction hazard (lint): 0
+  outside: 0; of those the equation still holds: 0, the model says bad: 0, other mismatch: 0
+  18000 mutants, 7561 inside the model (no bad token)

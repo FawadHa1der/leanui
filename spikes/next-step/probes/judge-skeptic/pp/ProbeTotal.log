@@ -1,0 +1,2 @@
+'_private.ProbeTotal.0.LeanUI.Proofs.Probe.count_pos' depends on axioms: [propext, Quot.sound]
+'_private.ProbeTotal.0.LeanUI.Proofs.Probe.count_elem' depends on axioms: [propext]

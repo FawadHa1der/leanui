@@ -1,0 +1,8 @@
+ProbeUrl.lean:17:13: warning: This simp argument is unused:
+  ExceptT.bind_throw
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+'_private.ProbeUrl.0.LeanUI.Proofs.Probe.segments_good' depends on axioms: [propext, Classical.choice, Quot.sound]

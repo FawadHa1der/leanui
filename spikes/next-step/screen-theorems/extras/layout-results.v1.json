@@ -1,0 +1,82 @@
+[
+ {
+  "id": "base",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L1",
+  "what": "wrap the result panel and the grid in <div class=board>",
+  "spike_proofs": false,
+  "spike_errors": [],
+  "positional_V2": false,
+  "V2_errors": [
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre",
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre"
+  ],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L2",
+  "what": "a new paragraph between the header and the controls",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": false,
+  "V2_errors": [
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre",
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre"
+  ],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L3",
+  "what": "a <caption> as the table's first child",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": false,
+  "V2_errors": [
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre",
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre"
+  ],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L4",
+  "what": "the tick wrapped in a <span> inside the cell's button",
+  "spike_proofs": false,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L5",
+  "what": "id and class of the result panels swapped in order, a title attribute added to the legend",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L6",
+  "what": "a drag handle element added to each row",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "L7",
+  "what": "the footer's count wrapped in a <div>",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ }
+]

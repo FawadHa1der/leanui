@@ -1,0 +1,3 @@
+[ {"cmd":"e class=new-todo input buy milk"}, {"cmd":"e class=new-todo keydown Enter"}, {"cmd":"e class=new-todo input write Lean"}, {"cmd":"e class=new-todo keydown Enter"}, {"cmd":"p"},
+  {"edit":["<h1>todos</h1>","<h1>todos, hot</h1>"],"note":"view: heading"}, {"cmd":"r"}, {"cmd":"p"},
+  {"edit":["\" items left\"","\" things left\""],"note":"view: counter wording"}, {"cmd":"r"}, {"cmd":"r"}, {"cmd":"p"} ]

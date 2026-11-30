@@ -1,0 +1,175 @@
+ok   two tabs got different ids ["tab #1 · confirmed: 0 · pending: 0 · round trips: 2 · replays: 0 · failed requests: 0","tab #2 · confirmed: 0 · pending: 0 · round trips: 1 · replays: 0 · failed requests: 0"]
+ok   online: A = B = native replay on the server {"a":"0: ; 1: ann, bob; 2: ; 3: ","b":"0: ; 1: ann, bob; 2: ; 3: ","s":"0: ; 1: ann, bob; 2: ; 3: ","len":2}
+edit on A -> visible on B (300 ms poll, localhost): {"median":299,"min":111,"max":310}
+ok   offline: 20 edits pending on B, shown optimistically {"bOffline":"0: bob; 1: ann; 2: ; 3: ","bPending":20}
+ok   A sees ann at the Door "0: ann; 1: bob; 2: ; 3: "
+ok   B had failing requests while offline 25
+ok   after reconnect: A = B = native replay on the server {"a":"0: ann; 1: ; 2: ; 3: ","b":"0: ann; 1: ; 2: ; 3: ","s":"0: ann; 1: ; 2: ; 3: ","len":44}
+ok   the Door went to ann (her request reached the log first); bob's take did nothing "0: ann; 1: ; 2: ; 3: "
+no click at 85 B leave-0 tab #2 · confirmed: 127 · pending: 0 · round trips: 41 · replays: 10 · failed requests: 40
+no click at 287 C leave-3 tab #3 · confirmed: 322 · pending: 0 · round trips: 126 · replays: 52 · failed requests: 0
+no click at 354 A leave-1 tab #1 · confirmed: 396 · pending: 0 · round trips: 132 · replays: 41 · failed requests: 54
+ok   random (seed 5): 597 clicks {"A":196,"B":191,"C":210}, A and B flapping: A = B = C = native replay {"a":"0: ; 1: ; 2: ; 3: ","s":"0: ; 1: ; 2: ; 3: ","len":641}
+ok   A: 263 distinct sheets shown, none over capacity, nobody twice []
+ok   A: no row was ever marked over capacity now 
+ok   B: 290 distinct sheets shown, none over capacity, nobody twice []
+ok   B: no row was ever marked over capacity now 
+ok   C: 271 distinct sheets shown, none over capacity, nobody twice []
+ok   C: no row was ever marked over capacity now 
+ok   after kill -9 and restart of workerd: log kept (641 -> 701 entries), nobody lost, A = B = C = native replay {"a":"0: ; 1: ann; 2: ; 3: ","s":"0: ; 1: ann; 2: ; 3: ","statusA":"tab #1 · confirmed: 701 · pending: 0 · round trips: 211 · replays: 87 · failed requests: 107"}
+{
+ "checks": [
+  {
+   "name": "two tabs got different ids",
+   "ok": true,
+   "detail": [
+    "tab #1 · confirmed: 0 · pending: 0 · round trips: 2 · replays: 0 · failed requests: 0",
+    "tab #2 · confirmed: 0 · pending: 0 · round trips: 1 · replays: 0 · failed requests: 0"
+   ]
+  },
+  {
+   "name": "online: A = B = native replay on the server",
+   "ok": true,
+   "detail": {
+    "a": "0: ; 1: ann, bob; 2: ; 3: ",
+    "b": "0: ; 1: ann, bob; 2: ; 3: ",
+    "s": "0: ; 1: ann, bob; 2: ; 3: ",
+    "len": 2
+   }
+  },
+  {
+   "name": "offline: 20 edits pending on B, shown optimistically",
+   "ok": true,
+   "detail": {
+    "bOffline": "0: bob; 1: ann; 2: ; 3: ",
+    "bPending": 20
+   }
+  },
+  {
+   "name": "A sees ann at the Door",
+   "ok": true,
+   "detail": "0: ann; 1: bob; 2: ; 3: "
+  },
+  {
+   "name": "B had failing requests while offline",
+   "ok": true,
+   "detail": 25
+  },
+  {
+   "name": "after reconnect: A = B = native replay on the server",
+   "ok": true,
+   "detail": {
+    "a": "0: ann; 1: ; 2: ; 3: ",
+    "b": "0: ann; 1: ; 2: ; 3: ",
+    "s": "0: ann; 1: ; 2: ; 3: ",
+    "len": 44
+   }
+  },
+  {
+   "name": "the Door went to ann (her request reached the log first); bob's take did nothing",
+   "ok": true,
+   "detail": "0: ann; 1: ; 2: ; 3: "
+  },
+  {
+   "name": "random (seed 5): 597 clicks {\"A\":196,\"B\":191,\"C\":210}, A and B flapping: A = B = C = native replay",
+   "ok": true,
+   "detail": {
+    "a": "0: ; 1: ; 2: ; 3: ",
+    "s": "0: ; 1: ; 2: ; 3: ",
+    "len": 641
+   }
+  },
+  {
+   "name": "A: 263 distinct sheets shown, none over capacity, nobody twice",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "A: no row was ever marked over capacity now",
+   "ok": true
+  },
+  {
+   "name": "B: 290 distinct sheets shown, none over capacity, nobody twice",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "B: no row was ever marked over capacity now",
+   "ok": true
+  },
+  {
+   "name": "C: 271 distinct sheets shown, none over capacity, nobody twice",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "C: no row was ever marked over capacity now",
+   "ok": true
+  },
+  {
+   "name": "after kill -9 and restart of workerd: log kept (641 -> 701 entries), nobody lost, A = B = C = native replay",
+   "ok": true,
+   "detail": {
+    "a": "0: ; 1: ann; 2: ; 3: ",
+    "s": "0: ; 1: ann; 2: ; 3: ",
+    "statusA": "tab #1 · confirmed: 701 · pending: 0 · round trips: 211 · replays: 87 · failed requests: 107"
+   }
+  }
+ ],
+ "frames": {
+  "A": 263,
+  "B": 290,
+  "C": 271
+ },
+ "counters": {
+  "B": {
+   "replays": 2,
+   "syncs": 24,
+   "errors": 25
+  },
+  "A": {
+   "replays": 0,
+   "syncs": 52,
+   "errors": 0
+  },
+  "end": {
+   "A": {
+    "replays": 70,
+    "syncs": 178,
+    "errors": 106
+   },
+   "B": {
+    "replays": 65,
+    "syncs": 147,
+    "errors": 131
+   },
+   "C": {
+    "replays": 99,
+    "syncs": 246,
+    "errors": 0
+   }
+  }
+ },
+ "latencyMs": {
+  "median": 299,
+  "min": 111,
+  "max": 310
+ },
+ "random": {
+  "seed": 5,
+  "clicks": 597,
+  "per": {
+   "A": 196,
+   "B": 191,
+   "C": 210
+  },
+  "logLength": 641,
+  "final": "0: ; 1: ; 2: ; 3: "
+ },
+ "requests": {
+  "join": 3,
+  "sync": 808,
+  "failed": 237
+ },
+ "logLength": 641
+}

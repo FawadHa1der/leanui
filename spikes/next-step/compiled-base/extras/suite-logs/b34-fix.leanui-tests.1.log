@@ -1,0 +1,16 @@
+leanui tests
+  encoding primitives: ok
+  render: ok
+  planner list model, 20000 random pairs: ok
+  counter: ok
+  lazy: ok
+  keyed lazy rows with equal deps (key compared like a dependency): ok
+  childless elements share one empty array: ok
+  DiffM loops allocate only through non-inlined calls (one pair each): ok
+  keyed lists, 400 random edits: ok
+  positional lists, 400 random edits: ok
+  keyed lazy lists, 400 random edits: ok
+  keyed lazy (key not in deps) lists, 400 random edits: ok
+  shared subscriptions: ok
+  void elements: ok
+all passed

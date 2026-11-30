@@ -1,0 +1,2 @@
+'LeanUI.Screen.flat' does not depend on any axioms
+(true, false, false)

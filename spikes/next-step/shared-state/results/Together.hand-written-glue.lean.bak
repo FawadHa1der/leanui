@@ -1,0 +1,222 @@
+module
+public import LeanUI
+public import LeanUI.Sync
+meta import LeanUI.Syntax
+/-!
+# Together (spike): a sign-up sheet several visitors share
+
+Shifts with a fixed number of seats; a visitor types a name and takes or leaves a seat. The state
+is shared by replay (`LeanUI.Sync`): the server orders the messages, every tab replays the log and
+shows its own unconfirmed messages on top.
+
+The shared logic is the pure function `Seats.step`, with no effects. `examples/TogetherProofs.lean`
+proves that after *every* list of messages no shift is over capacity and nobody holds two seats,
+and `LeanUI.Sync.Sys.screen_inv` carries that to every screen at every moment.
+
+What stays local to a tab: the name field, the offline switch, the counters.
+-/
+@[expose] public section
+open LeanUI Attr
+
+namespace Together
+
+/-! ## The shared machine -/
+namespace Seats
+
+/-- The shifts: label and number of seats. -/
+def shifts : List (String × Nat) :=
+  [("Door, 18:00", 1), ("Bar, 18:00", 2), ("Bar, 21:00", 2), ("Clean-up, 23:00", 3)]
+
+def cap (k : Nat) : Nat := (shifts[k]?.map (·.2)).getD 0
+
+/-- Who holds a seat: (shift, name), in the order the seats were taken. -/
+structure State where
+  seats : List (Nat × String) := []
+
+inductive Msg where
+  | take (shift : Nat) (who : String)
+  | leave (shift : Nat) (who : String)
+
+def taken (k : Nat) (s : State) : List (Nat × String) := s.seats.filter (·.1 == k)
+
+def step : Msg → State → State
+  | .take k who, s =>
+    if (taken k s).length < cap k && !(s.seats.map (·.2)).contains who then { seats := s.seats ++ [(k, who)] } else s
+  | .leave k who, s => { seats := s.seats.filter fun p => !(p.1 == k && p.2 == who) }
+
+def machine : Sync.Machine State Msg := { init := {}, step }
+
+/-- One message per line of the log: `t <shift> <name>` or `l <shift> <name>`. -/
+def enc : Msg → String
+  | .take k who => s!"t {k} {who.replace "\n" " "}"
+  | .leave k who => s!"l {k} {who.replace "\n" " "}"
+
+def dec (s : String) : Option Msg :=
+  match s.splitOn " " with
+  | tag :: k :: rest =>
+    match k.toNat? with
+    | some k =>
+      let who := " ".intercalate rest
+      if tag == "t" then some (.take k who) else if tag == "l" then some (.leave k who) else none
+    | none => none
+  | _ => none
+
+def codec : Sync.Codec Msg := { enc, dec }
+
+/-- What every tab runs: the machine over the strings in the log. -/
+def wire : Sync.Machine State String := machine.wire codec
+
+/-- The state as text (the tests compare what a browser shows with the server's native replay). -/
+def State.render (s : State) : String :=
+  "; ".intercalate <| (List.range shifts.length).map fun k =>
+    s!"{k}: " ++ ", ".intercalate ((taken k s).map (·.2))
+
+end Seats
+
+/-! ## The page -/
+
+structure Model where
+  client : Sync.Client Seats.State String := Sync.Client.new Seats.wire 0
+  joined : Bool := false
+  name : String := ""
+  online : Bool := true
+  /-- A request is in flight. -/
+  busy : Bool := false
+  epoch : Option Nat := none
+  /-- The server answered with another epoch: it restarted and its log is gone. -/
+  lost : Bool := false
+  syncs : Nat := 0
+  /-- Replies that put other people's entries under this tab's pending messages (a replay). -/
+  replays : Nat := 0
+  errors : Nat := 0
+  /-- Long-poll mode (`?mode=long`): instead of asking every 300 ms, keep one request open that the
+  server answers when the log grows. -/
+  long : Bool := false
+  /-- The waiting request is in flight. -/
+  polling : Bool := false
+
+inductive Msg where
+  | name (s : String)
+  | take (k : Nat)
+  | leave (k : Nat)
+  | tick
+  | online (b : Bool)
+  | joined (r : Response)
+  | synced (r : Response)
+  | polled (r : Response)
+
+def me (m : Model) : String := m.name.trimAscii.toString
+
+def syncBody (m : Model) : String := Sync.Proto.encodeRequest (m.epoch.getD 0) m.client
+
+/-- Start a round trip if none is running: join first, then "my pending ops; the log from `seen`".
+In long-poll mode only when there is something to send. -/
+def request (m : Model) : Model × Cmd Msg :=
+  if !m.online || m.busy || m.lost then (m, .none)
+  else if !m.joined then ({ m with busy := true }, .fetch { method := "POST", url := "join" } .joined)
+  else if m.long && m.client.pending.isEmpty then (m, .none)
+  else ({ m with busy := true }, .fetch { method := "POST", url := "sync", body := syncBody m } .synced)
+
+/-- Long-poll mode: keep one waiting request open (the server answers when the log grows, or
+after 20 s). Its reply may overlap a round trip's: `Client.receive` takes any slice. -/
+def poll (m : Model) : Model × Cmd Msg :=
+  if !m.long || !m.online || m.lost || !m.joined || m.polling then (m, .none)
+  else ({ m with polling := true }, .fetch { method := "POST", url := "sync?wait=20000", body := syncBody m } .polled)
+
+def kick (m : Model) : Model × Cmd Msg :=
+  let (m, c1) := request m
+  let (m, c2) := poll m
+  (m, .batch #[c1, c2])
+
+/-- The user did something shared: it shows at once (pending), and a round trip starts. -/
+def act (m : Model) (x : Seats.Msg) : Model × Cmd Msg :=
+  if !m.joined || (me m).isEmpty then (m, .none)
+  else request { m with client := (m.client.act (Seats.enc x)).1 }
+
+/-- A reply arrived (to a round trip or to the waiting request). `none`: it could not be used. -/
+def applyReply (r : Response) (m : Model) : Option Model :=
+  -- with the switch off the tab is offline: a reply that still arrives is dropped
+  if !m.online then some m
+  -- 409: the server does not know this tab's epoch (it restarted and its log is gone)
+  else if r.status == 409 then some { m with lost := true }
+  else match (if r.ok then Sync.Proto.decodeReply r.body else none) with
+    | none => none
+    | some rep =>
+      if m.epoch.any (· != rep.epoch) then some { m with lost := true }
+      else
+        let c := m.client.receive Seats.wire rep.start rep.ops
+        let foreign := (c.seen - m.client.seen) - (c.acked - m.client.acked)
+        let replayed := foreign > 0 && !m.client.pending.isEmpty
+        some { m with client := c, epoch := some rep.epoch, syncs := m.syncs + 1,
+                      replays := m.replays + (if replayed then 1 else 0) }
+
+def update : Msg → Model → Model × Cmd Msg
+  | .name s, m => ({ m with name := s }, .none)
+  | .take k, m => act m (.take k (me m))
+  | .leave k, m => act m (.leave k (me m))
+  | .tick, m => kick m
+  | .online b, m => kick { m with online := b }
+  | .joined r, m =>
+    -- the reply is "<id> <epoch>"
+    match (if r.ok then (r.body.splitOn " ").map (·.toNat?) else []) with
+    | [some cid, some epoch] =>
+      kick { m with busy := false, joined := true, epoch := some epoch, client := Sync.Client.new Seats.wire cid }
+    | _ => ({ m with busy := false, errors := m.errors + 1 }, .none)
+  | .synced r, m =>
+    match applyReply r { m with busy := false } with
+    | none => ({ m with busy := false, errors := m.errors + 1 }, .none)
+    -- something was done while the request was in flight: send it now rather than at the next tick
+    | some m => if m.client.pending.isEmpty || !m.online then (m, .none) else request m
+  | .polled r, m =>
+    match applyReply r { m with polling := false } with
+    -- a failed waiting request is retried at the next tick, not at once
+    | none => ({ m with polling := false, errors := m.errors + 1 }, .none)
+    | some m => poll m
+
+/-- Flags: `long` for long-poll mode. -/
+def init (flags : String) : Model × Cmd Msg := request { long := flags == "long" }
+
+def subscriptions (m : Model) : LeanUI.Sub Msg := .every (if m.long then 2000 else 300) .tick
+
+def shiftRow (m : Model) (s : Seats.State) (k : Nat) (label : String) (cap : Nat) : Html Msg :=
+  let names := (Seats.taken k s).map (·.2)
+  let mine := names.contains (me m)
+  let full := names.length ≥ cap
+  let has := (s.seats.map (·.2)).contains (me m);
+  <tr class:over={names.length > cap}>
+    <th>{label}</th>
+    <td class="cap">{names.length}/{cap}</td>
+    <td class="names" id={s!"names-{k}"}>{", ".intercalate names}</td>
+    <td>
+      {if mine then <button id={s!"leave-{k}"} onClick={.leave k}>Leave</button>
+       else <button id={s!"take-{k}"} disabled={full || has || !m.joined || (me m).isEmpty} onClick={.take k}>Take a seat</button>}
+    </td>
+  </tr>
+
+def view (m : Model) : Html Msg :=
+  let s := m.client.view Seats.wire;
+  <main class="together">
+    <h1>Who does which shift?</h1>
+    <p class="lead">Open this page in two windows. Each shift has a fixed number of seats and a person holds at most one.</p>
+    <p class="me">
+      <label>Your name{" "}<input id="name" value={m.name} onInput={.name} placeholder="type a name" /></label>
+      {" "}
+      <label class="switch"><input id="online" type="checkbox" checked={m.online} onCheck={.online} />{" "}online</label>
+    </p>
+    <table class="shifts"><tbody>
+      {...(Seats.shifts.zipIdx.map fun ((label, cap), k) => shiftRow m s k label cap).toArray}
+    </tbody></table>
+    <p id="state" class="state">{Seats.State.render s}</p>
+    <p id="status" class="status">
+      {if m.lost then "The server restarted and its log is gone: reload." else if !m.joined then "joining…" else s!"tab #{m.client.id}{if m.long then " (long poll)" else ""}"}
+      {" · "}confirmed: <span id="seen">{m.client.seen}</span>
+      {" · "}pending: <span id="pending">{m.client.pending.length}</span>
+      {" · "}round trips: <span id="syncs">{m.syncs}</span>
+      {" · "}replays: <span id="replays">{m.replays}</span>
+      {" · "}failed requests: <span id="errors">{m.errors}</span>
+    </p>
+  </main>
+
+def program : Program Model Msg := { init, update, view, subscriptions }
+
+end Together

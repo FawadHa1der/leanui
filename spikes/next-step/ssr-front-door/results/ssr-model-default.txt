@@ -1,0 +1,4 @@
+3000 generated views (the generator of leanui-props' ssr suite, seed 2026)
+  inside the theorem's preconditions: 2647; of those tokenize (render v) = toks v: 2647 (must be all), with a tree-construction hazard (lint): 74
+  outside: 353; of those the equation still holds: 0, the model says bad: 353, other mismatch: 0
+    outside because of raw-text element: 353

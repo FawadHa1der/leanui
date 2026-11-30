@@ -1,0 +1,11 @@
+--- a/LeanUI/Patch.lean
++++ b/LeanUI/Patch.lean
+@@ -120,7 +120,7 @@
+   } else { \
+     extern lean_object *lean_string_to_utf8(lean_object *); \
+     extern lean_object *lean_byte_array_copy_slice(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, uint8_t); \
+-    lean_object *t_ = lean_string_to_utf8(s_); \
++    lean_inc(s_); lean_object *t_ = lean_string_to_utf8(s_); \
+     a_ = lean_byte_array_copy_slice(t_, lean_box(0), a_, lean_box(n_), lean_box(k_), 0); lean_dec_ref(t_); \
+   } a_; })", expose]
+ def appendUtf8 (b : ByteArray) (s : @& String) : ByteArray := b ++ s.toUTF8

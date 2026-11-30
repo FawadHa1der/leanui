@@ -1,0 +1,3 @@
+'Cached.refit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Cached.swap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Cached.eraseIdx' depends on axioms: [propext, Classical.choice, Quot.sound]

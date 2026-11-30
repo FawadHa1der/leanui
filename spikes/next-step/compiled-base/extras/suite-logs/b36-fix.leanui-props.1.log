@@ -1,0 +1,109 @@
+leanui-props (seed 20261018, factor 4)
+[gen]
+  2000 trees: 49 nodes on average (max 216), depth up to 6, fan-out up to 8
+  child lists (≥2): 18737, keyed 5255, keyed with a duplicate key 287; lazy nodes 10591 (877 pinned); SVG elements 12577, MathML 3297; empty texts 2535; properties 9693
+  listeners: change 3241, click 3335, dblclick 3293, focusout 3329, input 3183, keydown 3205, mouseenter 3388, submit 3342
+  edits: setAttr 8772, setText 5335, wrapLazy 3957, insert 3519, rotateAttrs 3513, setOn 2728, replace 2339, unwrapLazy 1462, pin 1256, setProp 1090, retag 1060, delete 1027, setKey 785, delAttr 736, keyAll 571, unkeyAll 363, move 346, delOn 276, swap 245, unpin 185, reverse 141, renamespace 108, rotate 100, delProp 86
+  ok: 2000 trees, coverage complete (0.78 s)
+[diff]
+  ok: 1000 cases, 25000 patches checked (50000 with idempotence), 299246 commands / 5245 KiB, 50 nodes per initial view; 0 failing (7.14 s)
+[chaos]
+  ok: 400 cases, 10000 patches checked (20000 with idempotence), 123802 commands / 2225 KiB, 48 nodes per initial view; 0 failing (3.01 s)
+[app]
+  ok: 300 programs × 13 views (half through Html.map, half hydrated by start), 165126 events fired and observed in the DOM; 0 failing (6.55 s)
+[effects]
+  ok: 100 programs × 30 random actions (3000 in all): intervals == subscriptions after every step, 5830 callbacks fired and routed (timeouts once, intervals to the newest message, storage) (0.11 s)
+[ssr]
+  2625 hazard-free trees round-trip exactly: 2625/2625 (47 nodes, 1097 bytes of HTML on average)
+  375 trees with hazards; the parser model rebuilds 129 of them anyway, 246 diverge:
+    <_> holds text only                                  258 trees,   245 diverge in the model
+    table markup <_>                                     226 trees,   145 diverge in the model
+    children under void <_>                              169 trees,   101 diverge in the model
+    <_> inside <_> closes it                              75 trees,    48 diverge in the model
+    <_> inside <_>                                        72 trees,    44 diverge in the model
+    escaped characters in raw text <_>                     1 trees,     1 diverge in the model
+    empty text in <_>                                      1 trees,     1 diverge in the model
+  ok: 3000 trees rendered and parsed back; 2625/2625 hazard-free exact, 246/375 hazardous diverge (lint sound: true) (1.02 s)
+[hydrate]
+  ok: 400 cases, 6000 patches checked (12000 with idempotence), 39998 commands / 744 KiB, 49 nodes per initial view; 0 failing (1.16 s)
+[soak]
+  ok: 8 sessions × 1500 edits (12000 patches): at most 526 handles and 252 slots allocated (bounds 1078, 501) (13.32 s)
+[lazy]
+  one changed row: 1 thunk, 1 command(s)
+  reverse 200 keyed rows: plain 199 commands; lazy-wrapped 200 thunks and 1798 commands (keyed reconciliation lost)
+  hydrating 100 lazy rows forces 100 thunks (0 more than mounting)
+  Html.render of 100 lazy rows forces 100 thunks
+  ok: 4 measurements, 0 failing (0.01 s)
+[mutation]
+  killed by command kind: setAttr 557/557, appendChild 375/375, createElement 338/338, free 292/292, intern 246/246, setListener 170/170, createText 132/132, replace 89/89, setText 86/86, setPropStr 45/45, setPropNum 30/30, remove 24/24, removeAttr 10/10, insertBefore 9/9, removeListener 4/4
+  ok: 2407 single-command deletions from real buffers, 2407 caught (100.0%) (0.51 s)
+[shrink]
+  drops removeListener: 20 edits/56 nodes → 1 edit(s)/1 nodes in 18 ms
+      edit 0 (delOn): DOM differs from the view at char 4 got: <0:b !change/2/0></> want: <0:b></>
+  drops the last move (insertBefore): 20 edits/43 nodes → 1 edit(s)/6 nodes in 30 ms
+      edit 0 (insert): wire: edit 0 (insert): leak: 1 live handles are unreachable (7 live, 6 reachable)
+  drops removeAttr: 20 edits/190 nodes → 1 edit(s)/1 nodes in 91 ms
+      edit 0 (delAttr): DOM differs from the view at char 8 got: <0:input @name=1:é></> want: <0:input></>
+  drops setText: 20 edits/190 nodes → 1 edit(s)/2 nodes in 38 ms
+      edit 0 (replace): DOM differs from the view at char 8 got: <0:div>#0:</> want: <0:div>#1:'</>
+  ok: 4 mutant engines caught and minimized (0.26 s)
+[keyed]
+  ok: 60 sessions × 20 random list edits (1200 patches, lists up to 299 rows): 953/953 keyed patches use exactly the minimal number of DOM inserts (21528 in all) (0.91 s)
+[templates]
+  1716 TEMPLATE, 17491 CLONE; 83779 nodes created one at a time; 37514 setText, 24140 setListener; 32 browser scenarios
+  mutations (single deletions, caught/made): free 549/549, appendChild 521/521, setText 458/458, clone 335/335, setListener 254/254, setAttr 225/225, createElement 198/198, createText 144/144, insertBefore 88/88, replace 62/62, template 47/47, setPropStr 32/32, setPropNum 22/22, remove 14/14, setPropBool 13/13, removeAttr 3/3, removeListener 1/1
+  ok: 160 sessions (40 hydrated), 4800 patches of views with 336 nodes on average, compared with the engine without templates; 0 failing; 2966/2966 command deletions caught (15.58 s)
+[known]
+  XPASS K1 keyed lazy rows (`keyed k (lazy deps fun _ => row)`): removing the first of 100 rows sends 5 commands and forces 0 thunks (keyed: at most 5 commands, 0 thunks).
+  XPASS K2 initState with hydrate = true forces each lazy thunk twice (10 for 10 lazy rows): countNodes walks the forced view, then mount forces it again.
+  XPASS K3 a void element with children (el "input" #[] #[text "x"]): mount, patch and Render all drop the children of void elements (<div><input></div>), so hydration claims 2 nodes.
+  XPASS K4 Testing.Dom.apply (the test model, not the engine) grows like n^1.40 on one wide parent (10.3 ms for 4k rows, 71.2 ms for 16k): `put p (get p with kids pushed)` copies the shared kids array on every append.
+  ok: 4 open issues tracked (4 now pass) (0.15 s)
+[profile]
+  re-rendering 10000 unchanged rows (engine only, median of 5):
+    keyed li: class, click listener, text, <b>   patch   2.01 ms   mount   4.37 ms   (0.46× mount)
+    unkeyed (positional)                         patch   1.80 ms   mount   4.40 ms   (0.41× mount)
+    keyed, no listener                           patch   1.56 ms   mount   3.35 ms   (0.47× mount)
+    keyed, no attributes                         patch   1.57 ms   mount   4.45 ms   (0.35× mount)
+    keyed li with one text                       patch   0.79 ms   mount   1.96 ms   (0.40× mount)
+    lazy rows (deps unchanged)                   patch   2.04 ms   mount   7.91 ms   (0.26× mount)
+  ok: 6 row shapes measured (1.04 s)
+[depth]
+  depth    1000: mount 0.2 ms, patch 1.3 ms (2009 words after release), render 0.2 ms (21 KiB), release 0.0 ms
+  depth   10000: mount 4.0 ms, patch 6.6 ms (20009 words after release), render 2.3 ms (214 KiB), release 0.5 ms
+  depth  100000: mount 42.3 ms, patch 62.7 ms (200009 words after release), render 24.6 ms (2148 KiB), release 6.0 ms
+  ok: nesting up to 100000 levels mounted, patched, rendered and released (0.15 s)
+[scale]
+  scenario                     rows  engine ms   ns/row  model ms  commands     KiB
+  create                       1000      0.435      435      1.87      5020     103
+  re-render, no change         1000      0.179      179      0.00         0       0
+  update every 10th row        1000      0.274      274      0.05       100       2
+  select a row                 1000      0.216      216      0.00         1       0
+  swap rows 1 and n-2          1000      0.513      513      0.01         2       0
+  remove one row               1000      0.349      349      0.01         5       0
+  append 1000 rows             1000      0.894      894      4.51      5000     109
+  replace all rows             1000      0.838      838      5.18     10000     148
+  reverse                      1000      0.494      494      5.22       999      15
+  shuffle                      1000      0.610      610      4.88       940      14
+  clear                        1000      0.149      149      2.42      5000      39
+  create                      10000      6.183      618     24.15     50020    1052
+  re-render, no change        10000      2.346      235      0.00         0       0
+  update every 10th row       10000      3.259      326      0.70      1000      27
+  select a row                10000      2.574      257      0.01         1       0
+  swap rows 1 and n-2         10000      6.882      688      0.12         2       0
+  remove one row              10000      4.690      469      0.05         5       0
+  append 1000 rows            10000      4.892      489     19.35      5000     111
+  replace all rows            10000     11.588     1159    283.63    100000    1503
+  reverse                     10000      6.822      682    531.50      9999     156
+  shuffle                     10000     13.919     1392    502.65      9807     153
+  clear                       10000      2.488      249    168.28     50000     390
+  growth (engine ms at 2k / 4k / 8k / 16k / 32k rows → exponent):
+    create                   0.96 / 1.93 / 3.84 / 7.74 / 19.26  → n^1.06
+    re-render, no change     0.38 / 0.78 / 1.59 / 3.99 / 8.25  → n^1.12
+    reverse                  0.96 / 2.11 / 4.15 / 9.96 / 24.14  → n^1.15
+    update every 10th row    0.60 / 1.13 / 2.36 / 5.40 / 13.72  → n^1.13
+    clear                    0.32 / 0.59 / 1.56 / 3.69 / 15.18  → n^1.38
+    replace all rows         2.63 / 3.54 / 9.64 / 18.37 / 52.75  → n^1.10
+  10k rows SSR: render 3.9 ms (388 KiB), parse (test model) 24.6 ms (40001 nodes), hydrate initState 3.2 ms (60009 words)
+  ok: 22 scenarios at 1k/10k rows + growth sweep to 32k (worst exponent 1.38); 0 failing (14.56 s)
+17/17 suites passed in 66.3 s

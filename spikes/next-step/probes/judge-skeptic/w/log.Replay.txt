@@ -1,0 +1,5 @@
+'Probe.Replay.Server.inv_submits' depends on axioms: [propext, Quot.sound]
+'Probe.Replay.Client.inv_receive' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Probe.Replay.Client.receive_foreign' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Probe.Replay.Client.receive_own' depends on axioms: [propext, Quot.sound]
+'Probe.Replay.Client.agree' depends on axioms: [propext]

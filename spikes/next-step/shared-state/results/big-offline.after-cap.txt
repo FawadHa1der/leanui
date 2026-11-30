@@ -1,0 +1,6 @@
+offline: 1100 clicks in 2068 ms (1.88 ms each, the view replays the pending queue each time); pending 1100
+back online for 512 ms: pending 0; sync responses by status {"200":4}; server log entries 1100
+status line: tab #1 · confirmed: 1100 · pending: 0 · round trips: 4 · replays: 0 · failed requests: 2
+offline: 5000 clicks in 37428 ms (7.49 ms each, the view replays the pending queue each time); pending 5000
+back online for 1020 ms: pending 0; sync responses by status {"200":12}; server log entries 5000
+status line: tab #1 · confirmed: 5000 · pending: 0 · round trips: 12 · replays: 0 · failed requests: 2

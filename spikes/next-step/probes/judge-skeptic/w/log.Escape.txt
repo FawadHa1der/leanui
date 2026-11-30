@@ -1,0 +1,2 @@
+'escapeHtml_toList' depends on axioms: [propext, Classical.choice, Quot.sound]
+'escapeHtml_no_markup' depends on axioms: [propext, Classical.choice, Quot.sound]

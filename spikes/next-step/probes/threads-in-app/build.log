@@ -1,0 +1,10 @@
+-rwxr-xr-x 1 root root 2294473 Nov 30 16:06 /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/threads-in-app/dist/editor/app.wasm
+-rwxr-xr-x 1 root root 1352497 Nov 30 16:06 /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/threads-in-app/dist/video/app.wasm
+-rwxr-xr-x 1 root root 1439085 Nov 30 16:07 /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/threads-in-app/dist/editor-bench/app.wasm
+-rwxr-xr-x 1 root root 1239583 Nov 30 16:07 /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/threads-in-app/dist/bench/app.wasm
+-rwxr-xr-x 1 root root 1409809 Nov 30 16:07 /tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/threads-in-app/dist/todomvc/app.wasm
+BUILD-DONE
+
+real	0m58.550s
+user	2m34.125s
+sys	0m4.713s

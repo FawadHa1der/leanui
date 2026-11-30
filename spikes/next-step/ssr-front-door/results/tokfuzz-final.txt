@@ -1,0 +1,26 @@
+inputs: 81000
+chromium 1.63.0
+{
+ "view": {
+  "total": 3000,
+  "bad": 0,
+  "unsafe": 0,
+  "compared": 3000,
+  "mismatch": 0
+ },
+ "mutant": {
+  "total": 18000,
+  "bad": 10439,
+  "unsafe": 4632,
+  "compared": 2929,
+  "mismatch": 0
+ },
+ "weird": {
+  "total": 60000,
+  "bad": 50115,
+  "unsafe": 1590,
+  "compared": 8295,
+  "mismatch": 0
+ }
+}
+views inside the theorem with no lint hazard: {"total":3000,"compared":3000,"mismatch":0}

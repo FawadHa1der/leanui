@@ -1,0 +1,70 @@
+[
+ {
+  "id": "base",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H1",
+  "what": "held-out: the grid drawn before the result panel",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": false,
+  "V2_errors": [
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre",
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre"
+  ],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H2",
+  "what": "held-out: the staffed panel's paragraphs wrapped in a <div>",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H3",
+  "what": "held-out: the ask button moved into a new <div class=actions> with an id on the div",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H4",
+  "what": "held-out: each person's row gets a trailing empty <td class=pad>",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": false,
+  "V2_errors": [
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre",
+   "/tmp/claude-0/-home-user-leanui/7771372d-547e-5cc1-a748-4c311414ae82/scratchpad/next-step/spike-scre"
+  ],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H5",
+  "what": "held-out: the row's edit box wrapped in a <div class=editor>",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ },
+ {
+  "id": "H6",
+  "what": "held-out: the todo list wrapped in a <div> and the toggle-all moved after it",
+  "spike_proofs": true,
+  "spike_errors": [],
+  "positional_V2": true,
+  "V2_errors": [],
+  "probe_V3_clicks": true
+ }
+]

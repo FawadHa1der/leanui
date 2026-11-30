@@ -1,0 +1,8 @@
+real	2m12.209s
+user	3m32.708s
+sys	0m12.360s
+b36-fix rc=1
+real	2m19.310s
+user	3m28.181s
+sys	0m10.973s
+b36-base rc=1

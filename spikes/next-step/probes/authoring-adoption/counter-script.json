@@ -1,0 +1,6 @@
+[ {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"}, {"cmd":"e id=inc click"}, {"cmd":"p"},
+  {"edit":["<h1>LeanUI counter</h1>","<h1>Hot reloaded</h1>"],"note":"view: heading text"}, {"cmd":"r"}, {"cmd":"p"},
+  {"edit":["| .inc, n => (n + 1, .none)","| .inc, n => (n + 10, .none)"],"note":"update: inc adds 10"}, {"cmd":"r"}, {"cmd":"e id=inc click"}, {"cmd":"p"},
+  {"edit":["<button id=\"reset\" onClick={.reset}>reset</button>","<button id=\"reset\" onClick={.reset}>reset</button>\n      <button id=\"dbl\" onClick={.set (n * 2)}>double</button>"],"note":"view: a new button with a new handler"}, {"cmd":"r"}, {"cmd":"e id=dbl click"}, {"cmd":"p"},
+  {"edit":["<h1>Hot reloaded</h1>","<h1>Broken {n + \"x\"}</h1>"],"note":"a type error"}, {"cmd":"r"}, {"cmd":"e id=inc click"},
+  {"edit":["<h1>Broken {n + \"x\"}</h1>","<h1>Fixed</h1>"],"note":"fix it"}, {"cmd":"r"}, {"cmd":"r"}, {"cmd":"p"} ]
