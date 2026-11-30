@@ -195,7 +195,9 @@ compiled Wasm apps.
   it loaded (`lake build LeanUI:shared`, then
   `lake env lean --load-dynlib=.lake/build/lib/libleanui_LeanUI.dylib …`, `.so` on Linux), and a
   downstream library with `precompileModules = true` loads it by itself, in `lake build` and in
-  the editor. Views and `Html.render` stay interpretable without it.
+  the editor. Views and `Html.render` stay interpretable without it. Inline C only reads bytes and
+  writes the bytes of an array it has found exclusive; every other case calls the Lean body,
+  compiled as an `@[export]`ed function (2026-11-30; `docs/TOOLCHAIN.md`, "Inline C").
 - Archives: `LEANUI_TOOLCHAIN` (default `<repo>/.toolchain`).
 - Commits end with the session's `Co-Authored-By` line. Never `git push`. Never `npm install`.
   Kill processes by PID only.

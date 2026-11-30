@@ -1037,6 +1037,118 @@ where
     let some e := (← r.dom.get).effects.reverse.find? (·.startsWith pfx) | throw (IO.userError "no keys subscription")
     return (e.drop pfx.length).toString.toNat!.toUInt32
 
+/-! ## The inline C against its specification (`get32`, `set32`, `histAdd`)
+
+The three are compared with their Lean bodies, compiled as ordinary Lean, on arrays built at run
+time: exclusive (the C's own load and stores, in place) and held a second time (the C calls
+`set32Slow` or `histAddSlow`, and the other holder must be left its bytes and the only reference to
+them). Bytes, addresses and reference counts are tested; nothing here is proved. -/
+
+def refGet32 (a : ByteArray) (i : USize) (h : InPx a i) : UInt32 :=
+  px32 a i h 0 ||| (px32 a i h 1 <<< 8) ||| (px32 a i h 2 <<< 16) ||| (px32 a i h 3 <<< 24)
+
+def refSet32 (a : ByteArray) (i : USize) (v : UInt32) (h : InPx a i) : ByteArray :=
+  put4w a i h v (v >>> 8) (v >>> 16) (v >>> 24)
+
+def refHistAdd (t : ByteArray) (v : UInt32) : ByteArray :=
+  let r := v &&& 255
+  let g := (v >>> 8) &&& 255
+  let b := (v >>> 16) &&& 255
+  let y := (54 * r + 183 * g + 19 * b + 128) >>> 8
+  incWord (incWord (incWord (incWord t r.toNat) (256 + g.toNat)) (512 + b.toNat)) (768 + y.toNat)
+
+-- The reference functions are the definitions the kernel sees (what the C does, the runs check)
+example : @get32 = @refGet32 := rfl
+example : @set32 = @refSet32 := rfl
+example (t : ByteArray) (v : UInt32) (ht : 4096 ≤ t.size) : histAdd t v ht = refHistAdd t v := rfl
+
+@[noinline] unsafe def exclusiveImpl (b : @& ByteArray) : BaseIO Bool := pure (isExclusiveUnsafe b)
+/-- Whether `b` has exactly one reference at this point of the run (read without taking one). -/
+@[implemented_by exclusiveImpl] opaque exclusive (b : @& ByteArray) : BaseIO Bool
+
+/-- `n` pseudo-random bytes in a new array with one reference (an action, so the compiler cannot
+make it a constant: a constant is shared). -/
+@[noinline] def heapBytes (n : Nat) (seed : UInt32) : BaseIO ByteArray := do
+  let mut a := ByteArray.emptyWithCapacity n
+  let mut s := seed
+  for _ in [0:n] do
+    s := lcg s
+    a := a.push (s >>> 24).toUInt8
+  return a
+
+/-- What a write did besides its bytes: an exclusive array is written in place; an array held a
+second time (`kept`) is not, and its other holder has the old bytes (`before`) and the only
+reference. `none`, or what was wrong. -/
+def checkOwnership (addr outAddr : USize) (out : @& ByteArray) (kept : Option ByteArray) (before : @& ByteArray) :
+    BaseIO (Option String) := do
+  if !(← exclusive out) then return some "the result is not exclusive"
+  match kept with
+  | none => if outAddr != addr then return some "an exclusive array was not written in place"
+  | some old =>
+    -- `kept` is given up here, so `old` is the only reference unless the call kept the one it was given
+    if outAddr == addr then return some "an array with a second holder was written in place"
+    if old != before then return some "the bytes of the array's other holder changed"
+    if !(← exclusive old) then return some "the reference given to the call was not released"
+  return none
+
+/-- `set32` and `get32` at byte `i` of a new array of `n` bytes: `none`, or what was wrong. -/
+def checkSet32 (n : Nat) (i : USize) (v : UInt32) (shared : Bool) : BaseIO (Option String) := do
+  let a ← heapBytes n 7
+  let b ← heapBytes n 7
+  if h : InPx a i ∧ InPx b i then
+    if get32 b i h.2 != refGet32 b i h.2 then return some "get32 differs from the specification"
+    let want := refSet32 b i v h.2
+    let addr ← addrOfBytes a
+    let kept := if shared then some a else none
+    if (← exclusive a) == shared then return some "test setup: the array's reference count"
+    let out := set32 a i v h.1
+    let outAddr ← addrOfBytes out
+    if out != want then return some "the bytes differ from the specification's"
+    if ho : InPx out i then
+      if get32 out i ho != v then return some "get32 does not read the word back"
+    else return some "the size changed"
+    checkOwnership addr outAddr out kept (← heapBytes n 7)
+  else return some "test setup: the offset is out of range"
+
+/-- `histAdd` of 3,000 pixels into one table, held a second time at every fifth: `none`, or what
+was wrong. The table starts with random counts, and with all bits set in the bins of the pixel
+`0xffffffff`, so increments carry and wrap around. -/
+def checkHistAdd : BaseIO (Option String) := do
+  let ones : ByteArray → ByteArray := fun t => [255, 511, 767, 1023].foldl
+    (fun t k => (List.range 4).foldl (fun t j => t.set! (4 * k + j) 255) t) t
+  let mut t := ones (← heapBytes 4096 5)
+  let mut u := ones (← heapBytes 4096 5)
+  let mut px : UInt32 := 99
+  for k in [0:3000] do
+    px := lcg px
+    let v : UInt32 := if k % 100 == 3 then 0xffffffff else px >>> 7
+    if ht : 4096 ≤ t.size then
+      let before := u
+      u := refHistAdd u v
+      let addr ← addrOfBytes t
+      let kept := if k % 5 == 0 then some t else none
+      if (← exclusive t) == kept.isSome then return some s!"test setup at pixel {k}: the table's reference count"
+      t := histAdd t v ht
+      let outAddr ← addrOfBytes t
+      if t != u then return some s!"pixel {k}: the counts differ from the specification's"
+      if let some e ← checkOwnership addr outAddr t kept before then return some s!"pixel {k}: {e}"
+    else return some "the table's size changed"
+  return none
+
+def testInlineC : T Unit := do
+  -- After a wrong reference count the run may crash before the summary: say it now and stop
+  let stop (what : String) : IO Unit := do IO.eprintln s!"FAIL inline C: {what}"; IO.Process.exit 1
+  -- one pixel at the first, an odd and the last offset of arrays of several sizes
+  for shared in [false, true] do
+    for n in [4, 7, 64, 4099] do
+      for i in [0, 1, 3, n - 4] do
+        if i + 4 ≤ n then
+          if let some e ← checkSet32 n i.toUSize (0x80c0ffee + i.toUInt32) shared then
+            stop s!"set32 at byte {i} of {n}{if shared then ", held twice" else ""}: {e}"
+  expect "set32 and get32 against their specifications, exclusive and shared" true
+  if let some e ← checkHistAdd then stop s!"histAdd: {e}"
+  expect "histAdd against its specification, exclusive and shared" true
+
 /-! ## Main -/
 
 /-- The images of the PNG goldens, for `--write-pngs` (which also writes them encoded 1 and 5 rows
@@ -1139,6 +1251,7 @@ public def main (args : List String) : IO UInt32 := do
     return 0
   IO.println "leanui editor tests"
   let ((), s) ← (do
+    testInlineC
     testByHand; testGoldens; testGeometry; testFilters; testAdjust; testComposite; testPaint; testPng
     testDoc; testJobs; testProgram; testVideo : T Unit).run {}
   for f in s.failed do IO.println s!"FAIL {f}"
