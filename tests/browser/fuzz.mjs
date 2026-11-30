@@ -12,6 +12,12 @@
 // for every listener a dispatched event: which slots it reaches (bubbling, stopPropagation), the
 // payload the runtime extracts, and whether the default is prevented. Hydration sessions start
 // from the server-rendered HTML parsed by the browser's own HTML parser.
+//
+// The corpus also holds server renderings alone. The parse checks compare what the browser's HTML
+// parser makes of each with the view and with the Lean parser model (LeanUI.Testing.Ssr). The name
+// checks are views with hostile tag, attribute and property names, which LeanUI.Render must not
+// write: each is loaded in a document, where the markup in such a name would run, and must leave
+// window.__pwned unset and parse to exactly the view without those names.
 import { pw } from "./playwright.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +32,8 @@ const pos = args.filter((a) => !a.startsWith("--"));
 const corpusPath = pos[0];
 if (!corpusPath) { console.error("usage: fuzz.mjs <corpus.jsonl> [chromium|firefox|both] [--strict]"); process.exit(2); }
 const engines = (pos[1] || "both") === "both" ? ["chromium", "firefox"] : [pos[1]];
-const corpus = fs.readFileSync(corpusPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const lines = fs.readFileSync(corpusPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const corpus = lines.filter((c) => c.names === undefined), named = lines.filter((c) => c.names !== undefined);
 
 // Runs in the page: replay a batch of sessions, return per-session results.
 function replay(sessions) {
@@ -51,6 +58,8 @@ function replay(sessions) {
   const canonParsed = (n) => {
     if (n.nodeType === 8) return n.data === "t" ? "#0:" : "";
     if (n.nodeType === 3) return "#" + lp(n.data);
+    // no rendering holds any other kind of node (Chromium 157 makes a processing instruction of `<?a>`)
+    if (n.nodeType !== 1) return `<node of type ${n.nodeType}>`;
     const ns = n.namespaceURI === SVG ? 1 : n.namespaceURI === MATH ? 2 : 0;
     const attrs = [...n.attributes].map((a) => [a.name, a.value]).sort(byName);
     return `<${ns}:${n.localName}${attrs.map(([k, v]) => ` @${k}=${lp(v)}`).join("")}>${[...n.childNodes].map(canonParsed).join("")}</>`;
@@ -58,9 +67,11 @@ function replay(sessions) {
   const results = [];
   for (const c of sessions) {
     if (c.parse !== undefined) {
-      const app = document.createElement("div");
-      app.innerHTML = c.parse;
-      const got = [...app.childNodes].map(canonParsed).join("");
+      // `at`: the rendering is in this document already, in the element with that id (the name
+      // checks); otherwise it is parsed here
+      const app = c.at === undefined ? document.createElement("div") : document.getElementById(c.at);
+      if (c.at === undefined) app.innerHTML = c.parse;
+      const got = app ? [...app.childNodes].map(canonParsed).join("") : "(no container)";
       results.push({ case: c.case, parse: true, hazards: c.hazards, exact: got === c.view, modelOk: c.model === null ? null : got === c.model,
                      got: got.slice(0, 300), view: c.view.slice(0, 300), model: (c.model || "").slice(0, 300), html: c.parse.slice(0, 300) });
       continue;
@@ -117,6 +128,25 @@ function replay(sessions) {
   return results;
 }
 
+// The name checks of one batch: a document with each rendering in a container of its own, written
+// by page.setContent, which runs its scripts and its event handlers like a page that was fetched.
+// Six of the hostile names hold markup that sets window.__pwned: a script, an image whose `onerror`
+// runs when it fails to load, an `svg` with `onload`. The controls are a script and such an image,
+// written on purpose as the last of their kind in the document: window.__pwned is read only after
+// both ran, and if they do not run, this cannot tell that nothing else did (the check fails).
+async function loadNamed(browser, batch) {
+  const page = await browser.newPage();
+  await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body>' +
+    batch.map((c) => `<div id="names-${c.case}">${c.names}</div>`).join("") +
+    '<script>window.__ranScript = 1</script><img src="x" onerror="window.__ranHandler = 1"></body></html>');
+  const controls = await page.waitForFunction(() => window.__ranScript === 1 && window.__ranHandler === 1, null, { timeout: 10000 })
+    .then(() => true, () => false);
+  const results = await page.evaluate(replay, batch.map((c) => ({ case: c.case, parse: c.names, at: "names-" + c.case, view: c.view, model: c.model, hazards: c.hazards })));
+  const pwned = await page.evaluate(() => window.__pwned);
+  await page.close();
+  return { controls, pwned, results };
+}
+
 let allOk = true;
 for (const engine of engines) {
   const t0 = Date.now();
@@ -126,6 +156,8 @@ for (const engine of engines) {
   await page.addScriptTag({ content: runtime });
   const results = [];
   for (let i = 0; i < corpus.length; i += 20) results.push(...(await page.evaluate(replay, corpus.slice(i, i + 20))));
+  const names = [];
+  for (let i = 0; i < named.length; i += 30) names.push(await loadNamed(browser, named.slice(i, i + 30)));
   const version = browser.version();
   await browser.close();
   const parses = results.filter((r) => r.parse);
@@ -148,6 +180,18 @@ for (const engine of engines) {
   for (const u of unsound.slice(0, 4)) console.log(`  LINT MISSED case ${u.case}: ${u.html}\n     got  ${u.got}\n     view ${u.view}`);
   for (const u of modelWrongClean.slice(0, 4)) console.log(`  MODEL WRONG case ${u.case}: ${u.html}\n     got   ${u.got}\n     model ${u.model}`);
   if (unsound.length || modelWrongClean.length) allOk = false;
+  // the name checks: nothing of a hostile name ran, and each rendering parses to exactly the view
+  // without the hostile names (every one is hazard-free) and to what the parser model makes of it
+  const ran = names.filter((b) => b.pwned !== undefined), blind = names.filter((b) => !b.controls);
+  const namedResults = names.flatMap((b) => b.results);
+  const inexact = namedResults.filter((r) => !r.exact || r.hazards.length), offModel = namedResults.filter((r) => r.modelOk !== true);
+  console.log(`  ${namedResults.length} renderings of views with hostile names, loaded as documents: ${ran.length ? "window.__pwned WAS SET" : "window.__pwned stayed unset"}, ` +
+    `${namedResults.length - inexact.length} parsed to exactly the view without those names; parser model agrees on ${namedResults.length - offModel.length}/${namedResults.length}`);
+  for (const b of ran.slice(0, 4)) console.log(`  HOSTILE NAME RAN: window.__pwned = ${b.pwned} in the document of cases ${b.results[0].case} to ${b.results[b.results.length - 1].case}`);
+  if (blind.length) console.log(`  the controls did not run in ${blind.length} of ${names.length} documents, so a hostile name that ran there would not have been seen`);
+  for (const u of inexact.slice(0, 4)) console.log(`  NAME CHECK case ${u.case}${u.hazards.length ? ` (${u.hazards[0]})` : ""}: ${u.html}\n     got  ${u.got}\n     view ${u.view}`);
+  for (const u of offModel.filter((r) => r.exact).slice(0, 4)) console.log(`  MODEL WRONG case ${u.case} (names): ${u.html}\n     got   ${u.got}\n     model ${u.model}`);
+  if (ran.length || blind.length || inexact.length || offModel.length) allOk = false;
   // attribute a model/browser disagreement to a hazard class only when the tree has one class
   const unmodeled = {};
   for (const r of modelWrong) {
