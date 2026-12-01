@@ -322,7 +322,7 @@ try {
   sheet = await checkpoint("A left while B was offline", [A, C]);
   check("neither A's old seat nor B's unsent one is on the tabs that are online", sheet.flat().length === 0, sheet);
   const offline = await see(B, "offline");
-  check("offline, B says so, shows its own seat and one unconfirmed change, and has read nothing since",
+  check("offline, B says so, shows its own seat and one unconfirmed change, and has read nothing since: it still shows the seat A left",
     offline.offline !== null && offline.pending === 1 && same(offline.sheet, [[], [A.id], [B.id], []]) && offline.seen === before.seen,
     { ...offline, rows: undefined, before: before.seen });
   await setOnline(B, true);

@@ -587,8 +587,10 @@ reads the whole log, and replays it with the sheet's rules written a second time
 * Every file the page's panel links to in this repository exists and has the names the panel
   quotes.
 
-Not tested there: more than a few tabs, a network that fails (the test's network is localhost;
-`leanui-sync-tests` simulates faults), the limits of the room, the page behind the Worker.
+Not tested there: more than a few tabs; a network that fails (the test's network is localhost;
+`leanui-sync-tests` simulates faults); a reply that arrives after its tab was switched offline
+(`leanui-sync-tests` checks that the program drops it); the limits of the room; the page behind
+the Worker.
 
 **What the page costs a server.** Each open tab is one request a second, until it has had no
 input for three minutes (section 4). The log is in the server's memory: `docs/DEPLOY.md` says

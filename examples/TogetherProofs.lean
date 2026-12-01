@@ -183,6 +183,7 @@ theorem seat_unique : ∀ (l : List (Nat × Nat)), (l.map (·.2)).Nodup → ∀ 
     · exact absurd (congrArg Prod.snd hb) (hn.1 (a, v) ha)
     · exact seat_unique l hn.2 ha hb
 
+/-- A visitor is in shift `k` exactly when the sheet has the seat (`k`, visitor). -/
 theorem mem_taken {k v : Nat} {s : State} : v ∈ taken k s ↔ (k, v) ∈ s.seats := by
   simp [taken]
 
