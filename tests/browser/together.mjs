@@ -382,10 +382,10 @@ try {
   await until("C's next request", () => held.arrived === 1);
   await click(A, "#take-0");
   await checkpoint("A took the last seat while C's requests were held", [A, B]);
-  const unread = await click(C, "#take-0");
+  const unread = await click(C, "#take-0"), length = (await probe.read()).length;
   held.pass();
   let unconfirmed;
-  await until("C to read that A holds the seat", async () => same((unconfirmed = await see(C, "its request is unconfirmed")).sheet[0], [A.id]));
+  await until("C to read the log up to A's seat", async () => (unconfirmed = await see(C, "its request is unconfirmed")).seen === length);
   check("a tab that asked for a seat another tab had taken shows that tab in it, counts its request as unconfirmed, and is not told that it missed the seat yet",
     same(unread?.sheet[0], [C.id]) && same(unconfirmed.sheet[0], [A.id]) && unconfirmed.pending === 1 && unconfirmed.missed === null,
     { before: unread?.sheet, sheet: unconfirmed.sheet, pending: unconfirmed.pending, missed: unconfirmed.missed });
