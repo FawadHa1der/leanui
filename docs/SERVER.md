@@ -368,3 +368,19 @@ events/s). `Std.Http` in Lean 4.34 tops out near 2000 to 3000 requests/s on this
 the concurrency (the bare research prototype server: 3200/s sequential, 2500/s at 32
 connections). 32 concurrent sessions over HTTP, each a hydration and 100 events, reach 1746
 and 1764 requests/s (the two runs above; about 1500 events/s at `3f78206`).
+
+### CPU per request
+
+At `657c44c`, on a 4-vCPU cloud VM with Lean 4.34.0, a request for a trivial route on a kept-alive
+connection costs the server process about 335 `futex` calls, and so does a server that is one
+handler written directly on `Std.Http` (338 calls, 0.95 of the CPU time): the cost is in the
+standard library, not in `LeanUI.Server`. For each request `Std.Http`'s connection loop queues
+about 33 tasks to the task manager's worker threads (in `Std.Async` whatever follows an `await`
+that has to wait runs as a new task, and `Selectable.one` adds one for each event source it waits
+on) and interrupts the libuv loop thread about 11 times to take its lock, which puts five sixths
+of the calls on the task manager's lock and condition variables and one sixth on the libuv loop's;
+the `Std.Http` server measures the same on Lean 4.36.0, and a quarter less on 4.37.0-rc1. The CPU
+time (2.0 ms a request on that VM; CI machine, to be re-measured on the reference Mac) is mostly
+the price of waking threads on other CPUs: confined to one CPU (`taskset -c 0`) the same server
+makes about as many calls in a fifth of the CPU time, and under a quota of a quarter of a CPU it
+then serves five times as many requests a second.
