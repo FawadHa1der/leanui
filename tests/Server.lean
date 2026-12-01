@@ -561,6 +561,29 @@ def testHttpAdapter : IO Unit := withSite {} fun _ site => do
   expect (head.startsWith "HTTP/1.1 413") s!"body limit: {head}"
   IO.println "  Std.Http adapter over the mock transport (page, h, keep-alive, HEAD, 400/404/413): ok"
 
+/-- `blockOn` returns what `Async.block` returns: the value or the error, whether the computation
+has it at once or has to wait for it. (That the waiting thread is not woken by other tasks is
+measured, not tested: `docs/SERVER.md`, "CPU per request".) -/
+def testBlockOn : IO Unit := do
+  let later (x : Nat) : IO (IO.Promise Nat) := do
+    let p ← IO.Promise.new
+    let _ ← IO.asTask (do IO.sleep 20; p.resolve x)
+    return p
+  let failure (x : Std.Async.Async Nat) : IO String := do
+    try return s!"no error, but {← blockOn x}" catch e => return toString e
+  expectEq (← blockOn (pure 7 : Std.Async.Async Nat)) 7 "blockOn: a value that is there at once"
+  let p ← later 41
+  expectEq (← blockOn (do return (← Std.Async.await p) + 1)) 42 "blockOn: a value it waits for"
+  expectEq (← failure (throw (IO.userError "boom"))) "boom" "blockOn: an error that is there at once"
+  let q ← later 0
+  expectEq (← failure (do let _ ← Std.Async.await q; throw (IO.userError "late boom"))) "late boom" "blockOn: an error it waits for"
+  -- many tasks end while a thread waits: it still returns exactly its own result
+  let r ← later 5
+  let noise ← (List.range 200).mapM fun i => IO.asTask (pure i)
+  expectEq (← blockOn (do return (← Std.Async.await r) * 2)) 10 "blockOn: among other tasks"
+  for t in noise do discard <| IO.ofExcept (← IO.wait t)
+  IO.println "  blockOn (values and errors, at once and awaited): ok"
+
 /-! ## The CLI -/
 
 def testCli : IO Unit := do
@@ -714,6 +737,7 @@ def main (args : List String) : IO UInt32 := do
     testConcurrency
     testReplyTimeout
     testHttpAdapter
+    testBlockOn
     testCli
     bench (args.contains "--bench")
     benchModelWrites
