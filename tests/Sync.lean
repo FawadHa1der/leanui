@@ -1,6 +1,7 @@
 module
 public import LeanUI.Sync
 public import LeanUI.Sync.Sequencer
+public import LeanUI.Sync.Room
 public import LeanUI.Sync.App
 public import LeanUI.Testing.Harness
 public import Together
@@ -10,8 +11,28 @@ public import Together
     leanui-sync-tests [--long] [--seed N]
 
 Fixed scenarios, then three randomized suites on the Together sheet, deterministic from the seed.
-They run the compiled code; the theorems they echo are in `LeanUI.Proofs.Sync` and
-`LeanUI.Proofs.SyncApp`.
+They run the compiled code; the theorems they echo are in `LeanUI/Proofs/Sync*.lean`.
+
+The fixed scenarios:
+
+* **formats**: the sheet's steps and codec; the text format of the round trips on fixed bodies
+  and on random ones (message texts with line breaks, spaces, backslashes, control characters,
+  non-ASCII and nothing at all, through request, reply and join); that the largest request a tab
+  builds fits the default limits.
+* **room**: the pure functions of `LeanUI.Sync.Room` against hostile requests (an id nobody was
+  given, a wrong secret, an old epoch, bodies that are malformed, too large or carry huge
+  numbers, requests replayed and reordered, a tab far ahead or far behind), and at each limit
+  (ids, log length, held requests, entries per reply).
+* **forged request**: the forgery the spike showed (one request under another tab's id makes that
+  tab's pending change vanish) is refused, and the victim's change reaches the log.
+* **long offline**: a tab with 1,100 pending messages catches up over several round trips.
+* **any text**: a second shared app whose messages are arbitrary text, through the real program,
+  the format and the room; a message too long for any request is not queued.
+* **scenarios**: two tabs through the real program by hand (double booking, the rules against
+  request loops, lies, a room that starts over, the idle stop).
+* **runtime**: the program under the real runtime (`LeanUI.start`) and the DOM model.
+
+The randomized suites:
 
 * **core**: rooms of six tabs on the proved functions (`Client.act`, `Client.outbox`,
   `Client.receive`) and both sequencers side by side (`Sequencer`, which a server runs, against
@@ -20,22 +41,28 @@ They run the compiled code; the theorems they echo are in `LeanUI.Proofs.Sync` a
   from any start (stale, overlapping, leaving a gap) and arrive in any order, some twice. A
   seventh id belongs to a tab that does not run the client: it submits ops of its own making,
   under its own id only (`Ev.inject` in the proofs). Every view any tab shows must keep the
-  sheet's rule. At checkpoints: nothing a tab did is lost or
-  doubled, the log holds each tab's messages once and in order, every screen is the replay of
-  the prefix the tab has with its pending messages on top, a tab that is caught up with nothing
-  pending shows the replay of the log, and delivering what is outstanding gets every tab there.
+  sheet's rule. At checkpoints: nothing a tab did is lost or doubled, the log holds each tab's
+  messages once and in order, every screen is the replay of the prefix the tab has with its
+  pending messages on top, a tab that is caught up with nothing pending shows the replay of the
+  log, and delivering what is outstanding gets every tab there.
 * **program**: tabs running the real `Together.program` (`Shared.program`: the round trips and
-  the text format) against a sequencer, through a network that delays and reorders requests and
-  responses, fails some requests, loses some responses after the sequencer acted on them, and
-  answers some with an error page. One more id sends requests of its own making, under its own
-  id only. Every sheet a tab shows must keep the rule, and no tab may
-  have more than two requests unanswered. At checkpoints: nothing a tab's user did is lost or
-  doubled on its screen; then, after a spell of fair delivery, every tab must be caught up and
-  show the replay of the log, with everything its user did in the log once and in order.
+  the text format) against the room's functions, through a network that delays and reorders
+  requests and responses, fails some requests, loses some responses after the room acted on
+  them, and answers some with an error page. One more id sends requests of its own making, under
+  its own id and secret; and requests are forged under the tabs' ids, without their secrets, or
+  for another epoch, or as garbage: each must be refused and leave the log alone. Every sheet a
+  tab shows must keep the rule, and no tab may have more than two requests unanswered. At
+  checkpoints: nothing a tab's user did is lost or doubled on its screen, and its screen is the
+  replay of the prefix it has with its pending messages on top; then, after a spell of fair
+  delivery, every tab must be caught up and show the replay of the log, with everything its user
+  did in the log once and in order.
 * **lies**: the real program fed arbitrary messages: clicks, ticks, and responses of any status
   with bodies no honest sequencer would send (entries nobody logged, wrong ids, wrong starts).
   Only the sheet's rule is checked (that is all `Together.Proofs.program_ok` promises), and that
   no response changes the id of a tab that has joined.
+
+"The replay of the log" is computed by a fold written in this file (`replayFrom`), which takes
+each entry's own sender and shares only the sheet's `step` and `dec` with the code under test.
 
 Each suite prints counts of what it exercised, and the run fails if a count that a claim above
 rests on is zero. The `hash` line covers every room's final sheet and log length, to compare two
@@ -78,25 +105,40 @@ def Failures.check (f : Failures) (ok : Bool) (what : String) : Failures :=
 
 def b2n (b : Bool) : Nat := if b then 1 else 0
 
+def expect (ok : Bool) (what : String) : IO Unit :=
+  unless ok do throw (IO.userError s!"FAILED: {what}")
+
+def expectEq [BEq α] [ToString α] (got want : α) (what : String) : IO Unit :=
+  unless got == want do throw (IO.userError s!"FAILED: {what}\n  got:  {got}\n  want: {want}")
+
 /-- The sheet's rule (`Together.Proofs.Ok`), evaluated: nobody holds two seats, and no shift,
 whatever its number, has more people than seats. -/
 def okB (s : Seats.State) : Bool :=
   let hs := Seats.holders s
   hs.eraseDups.length == hs.length && s.seats.all fun (k, _) => (Seats.taken k s).length ≤ Seats.cap k
 
-def replay (log : List (Op String)) : Seats.State := Seats.wire.run Seats.wire.init (entries log)
+/-- The test's own replay: a fold written here, with each entry's own sender. It shares the
+sheet's `step` and `dec` with the code under test, and neither `Machine.run` nor `Machine.wire`. -/
+def replayFrom (s : Seats.State) (es : List (Nat × String)) : Seats.State :=
+  es.foldl (fun s e => match Seats.dec e.2 with | some m => Seats.step e.1 m s | none => s) s
+
+def replay (log : List (Nat × String)) : Seats.State := replayFrom {} log
 
 instance : Inhabited (Client Seats.State String) := ⟨Client.new Seats.wire 0⟩
 instance : Inhabited Response := ⟨{ ok := false, status := 0, body := "" }⟩
 
-/-- Strings that do not decode. The last one has a line break: a log may hold it, but the text
-format of the round trips cannot carry it, so the program suite does not put it in a message. -/
-def junk : Array String := #["", "x", "t", "t -1", "t 1 2", "l l", "T 0", "t 0\nt 1"]
+/-- Strings that do not decode as a message of the sheet. -/
+def junk : Array String := #["", "x", "t", "t -1", "t 1 2", "l l", "T 0", "t 0\nt 1", "\\n", " "]
 
 /-- A shared message as a tab logs it: mostly takes (shift 4 does not exist), some leaves. -/
 def genMsg : SimM String := do
   if (← chance 6 20) then return Seats.enc .leave
   return Seats.enc (.take (← below 5))
+
+/-- A room as far as a test can compare two: epoch, log, ids and how many requests are held. -/
+def sameRoom (a b : Room) : Bool :=
+  a.epoch == b.epoch && a.seq.log == b.seq.log && a.secrets == b.secrets && a.waiting == b.waiting &&
+    a.seq.next.size == b.seq.next.size
 
 /-! ## The core: the proved functions under a hostile network -/
 namespace Core
@@ -106,7 +148,7 @@ structure Flight where
   /-- Index of the tab it is for. -/
   tab : Nat
   start : Nat
-  ops : List (Op String)
+  entries : List (Nat × String)
   /-- The log's length when the slice was taken. -/
   logLen : Nat
   deriving Inhabited
@@ -192,7 +234,7 @@ def submit (room : Room) (st : Stats) (op : Op String) : Room × Stats :=
 /-- A reply reaches its tab. -/
 def arrive (room : Room) (st : Stats) (fl : Flight) : Room × Stats :=
   let c := room.tabs[fl.tab]!
-  let c' := c.receive Seats.wire fl.start fl.ops
+  let c' := c.receive Seats.wire fl.start fl.entries
   let used := c'.seen > c.seen
   let foreign := (c'.seen - c.seen) - (c'.acked - c.acked)
   let st := { st with
@@ -254,9 +296,9 @@ def step (room : Room) (st : Stats) : SimM (Room × Stats) := do
     let pick ← below 6
     let start ← if pick == 0 then below (c.seen + 1) else if pick == 1 then (do pure (c.seen + 1 + (← below 3))) else pure c.seen
     let len ← below 40
-    let ops := room.fast.slice start len
-    let st := st.check (ops == room.model.slice start len) "the sequencer's slice is not the model's"
-    let fl : Flight := { tab := i, start, ops, logLen := room.fast.log.size }
+    let entries := room.fast.slice start len
+    let st := st.check (entries == room.model.slice start len) "the sequencer's slice is not the model's"
+    let fl : Flight := { tab := i, start, entries, logLen := room.fast.log.size }
     if room.healthy && (← chance 80 100) then
       -- the reply arrives at once, and sometimes a copy arrives again later
       let (room, st) := arrive room st fl
@@ -284,13 +326,12 @@ def checkpoint (room : Room) (st : Stats) : Stats := Id.run do
   for i in [0:room.tabs.size] do
     let c := room.tabs[i]!
     let sent := room.sent[i]!
-    let own := ownOps c.id log
-    st := st.check ((ownOps c.id (log.take c.seen)).map (·.msg) ++ c.pending == sent)
+    let own := (log.filter (·.1 == c.id)).map (·.2)
+    st := st.check (((log.take c.seen).filter (·.1 == c.id)).map (·.2) ++ c.pending == sent)
       s!"tab {c.id}: its confirmed and pending messages are not what its user did"
-    st := st.check (own.map (·.msg) == sent.take own.length && own.map (·.seq) == List.range own.length)
+    st := st.check (own == sent.take own.length)
       s!"tab {c.id}: its log entries are not its first messages, once and in order"
-    st := st.check ((c.view Seats.wire).seats ==
-        (Seats.wire.run Seats.wire.init (entries (log.take c.seen) ++ c.pending.map fun m => (c.id, m))).seats)
+    st := st.check ((c.view Seats.wire).seats == (replayFrom {} (log.take c.seen ++ c.pending.map fun m => (c.id, m))).seats)
       s!"tab {c.id}: its screen is not the replay of its prefix with its pending messages on top"
     if c.seen == log.length && c.pending.isEmpty then
       st := { st with caughtUp := st.caughtUp + 1 }.check ((c.view Seats.wire).seats == truth.seats)
@@ -303,16 +344,16 @@ def checkpoint (room : Room) (st : Stats) : Stats := Id.run do
   for i in [0:room.tabs.size] do
     let c := room.tabs[i]!.receive Seats.wire 0 model.log
     st := st.check (c.pending.isEmpty && c.seen == model.log.length && (c.view Seats.wire).seats == truth.seats &&
-        (ownOps c.id model.log).map (·.msg) == room.sent[i]!)
+        (model.log.filter (·.1 == c.id)).map (·.2) == room.sent[i]!)
       s!"tab {c.id} is not caught up after delivering what was outstanding"
   return st
 
 /-- End of a room: how many log entries did something, and the hash. -/
 def finish (room : Room) (st : Stats) : Stats := Id.run do
   let mut st := st
-  let mut s := Seats.wire.init
-  for op in room.model.log do
-    let s' := Seats.wire.step op.client op.msg s
+  let mut s : Seats.State := {}
+  for e in room.model.log do
+    let s' := replayFrom s [e]
     st := if s'.seats == s.seats then { st with noops := st.noops + 1 } else { st with effective := st.effective + 1 }
     s := s'
   return { st with rooms := st.rooms + 1, hash := fnv (fnv st.hash s.render) (toString room.model.log.length) }
@@ -350,24 +391,20 @@ def Stats.report (st : Stats) : IO Unit := do
 
 end Core
 
-/-! ## The real program against a sequencer, over the text format -/
+/-! ## The real program against the room, over the text format -/
 namespace Prog
 
-abbrev Tab := Sync.Model Seats.State Unit
-
-instance : Inhabited Tab := ⟨(Together.program.init "").1⟩
-
 /-- A request in flight, with the message its response becomes. -/
-structure Req where
+structure Req (ι : Type) where
   tab : Nat
   url : String
   body : String
-  k : Response → Together.Msg
+  k : Response → Sync.Msg ι
 
-instance : Inhabited Req := ⟨{ tab := 0, url := "", body := "", k := fun _ => .tick }⟩
+instance {ι : Type} : Inhabited (Req ι) := ⟨{ tab := 0, url := "", body := "", k := fun _ => .tick }⟩
 
 /-- The requests a command starts. -/
-partial def fetches (tab : Nat) : Cmd Together.Msg → Array Req → Array Req
+partial def fetches {ι : Type} (tab : Nat) : Cmd (Sync.Msg ι) → Array (Req ι) → Array (Req ι)
   | .fetch r k, acc => acc.push { tab, url := r.url, body := r.body, k }
   | .batch cs, acc => cs.foldl (fun acc c => fetches tab c acc) acc
   | _, acc => acc
@@ -375,45 +412,103 @@ partial def fetches (tab : Nat) : Cmd Together.Msg → Array Req → Array Req
 def ok (body : String) : Response := { ok := true, status := 200, body }
 def failure (status : Nat) (body : String := "") : Response := { ok := false, status, body }
 
-/-- Entries per reply: few, so a tab that is far behind needs several round trips. -/
-def maxReply : Nat := 8
+/-- An answer of the room as the response a tab gets, with the statuses of the route
+(`LeanUI.Server.Sync`, which `tests/Server.lean` checks). `none`: the request is held. -/
+def respond : Answer → Option Response
+  | .joined j => some (ok (Proto.encodeJoin j))
+  | .entries r => some (ok (Proto.encodeReply r))
+  | .hold .. => none
+  | .gone => some (failure 409 "this epoch is over")
+  | .refused => some (failure 403 "unknown id or wrong secret")
+  | .malformed => some (failure 400 "not a sync request")
+  | .tooLarge => some (failure 413 "request too large")
 
-/-- The sequencer's side, as a server would do it: `join` hands out ids, `sync` submits the
-request's ops and answers with a slice, and holds a waiting request that has nothing to return. -/
+/-! ### One tab of any shared app, on a perfect network -/
+
+/-- A perfect network for one tab of any shared app: every request the program has issued is
+answered by the room at once (a waiting request too: nothing is held) and its response is fed
+back, until the program issues no more. Returns the room, the tab, and the URLs it asked. -/
+partial def drive {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (m : Sync.Model σ L)
+    (cmd : Cmd (Sync.Msg ι)) : Room × Sync.Model σ L × Array String :=
+  go room m (fetches 0 cmd #[]) #[] 0
+where
+  go (room : Room) (m : Sync.Model σ L) (queue : Array (Req ι)) (urls : Array String) (i : Nat) :
+      Room × Sync.Model σ L × Array String :=
+    if h : i < queue.size then
+      let r := queue[i]
+      let (room, a) := if r.url == "join" then room.join lim (7000 + room.secrets.size) else room.sync lim r.body false
+      let (m, cmd) := app.program.update (r.k ((respond a).getD (failure 500))) m
+      go room m (fetches 0 cmd queue) (urls.push r.url) (i + 1)
+    else (room, m, urls)
+
+/-- One message for the tab, then the perfect network. -/
+def tell {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (m : Sync.Model σ L)
+    (msg : Sync.Msg ι) : Room × Sync.Model σ L × Array String :=
+  let (m, cmd) := app.program.update msg m
+  drive app lim room m cmd
+
+/-- A new tab, joined. -/
+def open_ {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (flags : String := "") :
+    Room × Sync.Model σ L :=
+  let (m, cmd) := app.program.init flags
+  let (room, m, _) := drive app lim room m cmd
+  (room, m)
+
+/-! ### Rooms of tabs on a network with faults -/
+
+abbrev Tab := Sync.Model Seats.State Unit
+
+instance : Inhabited Tab := ⟨(Together.program.init "").1⟩
+
+/-- The sequencer's side, as the route does it: the room's pure functions, and the requests that
+are held. -/
 structure Srv where
-  epoch : Nat
-  seq : Sequencer String := {}
-  ids : Nat := 0
-  /-- Waiting requests held, each with the index its reply will start from. -/
-  held : Array (Req × Nat) := #[]
+  lim : Limits
+  room : Room
+  /-- Waiting requests held, each with what `Room.resume` needs. -/
+  held : Array (Req Ui × Nat × Nat) := #[]
+  /-- Messages the room appended to the log, and messages it ignored (sent again, or early). -/
   accepted : Nat := 0
   ignored : Nat := 0
+  /-- Waiting requests answered at once with nothing, because `maxWaiting` were held. -/
+  atOnce : Nat := 0
 
-def Srv.reply (sv : Srv) (start : Nat) : Response :=
-  ok (Proto.encodeReply sv.epoch start (sv.seq.slice start maxReply))
-
-/-- One request. `none`: it is held. -/
-def Srv.answer (sv : Srv) (r : Req) : Srv × Option Response :=
+/-- One request. `none`: it is held. `secret`: what a join would hand out. -/
+def Srv.answer (sv : Srv) (r : Req Ui) (secret : Nat) : Srv × Option Response :=
   if r.url == "join" then
-    ({ sv with ids := sv.ids + 1 }, some (ok (Proto.encodeJoin { id := sv.ids + 1, epoch := sv.epoch })))
-  else match Proto.decodeRequest r.body with
-    | none => (sv, some (failure 400 "malformed request"))
-    | some q =>
-      if q.epoch != sv.epoch || q.client == 0 || q.client > sv.ids then (sv, some (failure 409 "unknown epoch or client"))
-      else
-        let seq := q.ops.foldl Sequencer.submit sv.seq
-        let grew := seq.log.size - sv.seq.log.size
-        let sv := { sv with seq, accepted := sv.accepted + grew, ignored := sv.ignored + (q.ops.length - grew) }
-        if (seq.slice q.start 1).isEmpty && r.url != "sync" then ({ sv with held := sv.held.push (r, q.start) }, none)
-        else (sv, some (sv.reply q.start))
+    let (room, a) := sv.room.join sv.lim secret
+    ({ sv with room }, respond a)
+  else
+    let wait := r.url == "wait"
+    let (room, a) := sv.room.sync sv.lim r.body wait
+    let grew := if room.epoch == sv.room.epoch then room.seq.log.size - sv.room.seq.log.size else 0
+    let carried := match a with
+      | .entries _ | .hold .. => ((Proto.decodeRequest r.body).map (·.msgs.length)).getD 0
+      | _ => 0
+    let atOnce := match a with
+      | .entries rep => b2n (wait && rep.entries.isEmpty)
+      | _ => 0
+    let sv := { sv with room, accepted := sv.accepted + grew, ignored := sv.ignored + (carried - grew),
+                        atOnce := sv.atOnce + atOnce }
+    match a with
+    | .hold epoch start => ({ sv with held := sv.held.push (r, epoch, start) }, none)
+    | a => (sv, respond a)
+
+/-- The held request `j` is answered. -/
+def Srv.release (sv : Srv) (j : Nat) : Srv × Req Ui × Response :=
+  let (r, epoch, start) := sv.held[j]!
+  let (room, a) := sv.room.resume sv.lim epoch start
+  ({ sv with room, held := sv.held.eraseIdxIfInBounds j }, r, (respond a).getD (failure 500))
 
 structure World where
   srv : Srv
   tabs : Array Tab
   /-- Ghost: the shared messages each tab's program accepted from its user. -/
   sent : Array (List String)
-  toServer : Array Req := #[]
-  toTab : Array (Req × Response) := #[]
+  toServer : Array (Req Ui) := #[]
+  toTab : Array (Req Ui × Response) := #[]
+  /-- An id that does not run the program, with its secret. -/
+  rogue : Proto.Join := { id := 0, secret := 0, epoch := 0 }
 
 /-- How many requests of tab `i` have no response delivered yet. -/
 def World.unanswered (w : World) (i : Nat) : Nat :=
@@ -424,21 +519,27 @@ structure Stats where
   steps : Nat := 0
   acts : Nat := 0
   requests : Nat := 0
-  /-- Requests that failed before the sequencer saw them; responses lost after it acted; responses
+  /-- Requests that failed before the room saw them; responses lost after it acted; responses
   replaced by an error page. -/
   failedBefore : Nat := 0
   lostAfter : Nat := 0
   errorPages : Nat := 0
-  /-- Waiting requests the sequencer held; of those, answered because the log grew, and because
-  their time was up. -/
+  /-- Waiting requests the room held; of those, answered because the log grew, and because their
+  time was up. Waiting requests it answered at once because enough were held. -/
   held : Nat := 0
   woken : Nat := 0
   timedOut : Nat := 0
+  atOnce : Nat := 0
   accepted : Nat := 0
   ignored : Nat := 0
-  /-- Requests the rogue id made up, and its entries in the logs at the end. -/
+  /-- Requests the rogue id made up under its own id and secret, and its entries in the logs. -/
   rogueRequests : Nat := 0
   rogueEntries : Nat := 0
+  /-- Requests that had to be refused, and were: under a tab's id without its secret, for
+  another epoch, and bodies that are not requests. -/
+  forged : Nat := 0
+  otherEpoch : Nat := 0
+  garbage : Nat := 0
   /-- Summed over the tabs at the end of a world, as the program counts them: replies applied,
   replays over other tabs' entries, failed requests. -/
   syncs : Nat := 0
@@ -446,6 +547,9 @@ structure Stats where
   errors : Nat := 0
   views : Nat := 0
   checkpoints : Nat := 0
+  /-- Tabs whose screen was compared with the replay of their prefix and pending messages while
+  messages were pending. -/
+  optimistic : Nat := 0
   /-- Rounds of fair delivery the checkpoints needed, in total. -/
   rounds : Nat := 0
   logTotal : Nat := 0
@@ -469,8 +573,8 @@ def feed (w : World) (st : Stats) (i : Nat) (msg : Together.Msg) : World × Stat
   (w, (st.check (okB (Together.app.shown m')) s!"tab {i} shows an invalid sheet").check (w.unanswered i ≤ 2)
         s!"tab {i} has more than two requests unanswered")
 
-def World.new (epoch n : Nat) (st : Stats) : World × Stats := Id.run do
-  let mut w : World := { srv := { epoch }, tabs := #[], sent := Array.replicate n [] }
+def World.new (lim : Limits) (epoch n : Nat) (st : Stats) : World × Stats := Id.run do
+  let mut w : World := { srv := { lim, room := { epoch } }, tabs := #[], sent := Array.replicate n [] }
   let mut st := st
   for i in [0:n] do
     -- odd tabs poll, even tabs use the default (long poll)
@@ -479,24 +583,63 @@ def World.new (epoch n : Nat) (st : Stats) : World × Stats := Id.run do
     st := { st with views := st.views + 1 }.check (okB (Together.app.shown m)) "a tab starts with an invalid sheet"
   return (w, st)
 
-/-- A request reaches the sequencer. If the log grew, the waiting requests held are answered. -/
-def serve (w : World) (st : Stats) (r : Req) : World × Stats × Option Response :=
-  let before := w.srv.seq.log.size
-  let (srv, resp) := w.srv.answer r
-  let st := { st with held := st.held + b2n resp.isNone }
-  if srv.seq.log.size > before then
-    let woken := srv.held.map fun (h, start) => (h, srv.reply start)
-    ({ w with srv := { srv with held := #[] }, toTab := w.toTab ++ woken }, { st with woken := st.woken + woken.size }, resp)
-  else ({ w with srv }, st, resp)
-
-/-- In the randomized rooms, the first id is not a tab that runs the program: it is used by
-something that sends requests of its own making. -/
-def rogue : Nat := 1
+/-- A request reaches the room. If the log grew or the room started over, the held requests are
+answered. -/
+def serve (w : World) (st : Stats) (r : Req Ui) (secret : Nat) : World × Stats × Option Response := Id.run do
+  let before := w.srv.room
+  let (srv, resp) := w.srv.answer r secret
+  let mut srv := srv
+  let mut st := { st with held := st.held + b2n resp.isNone }
+  let mut toTab := w.toTab
+  if srv.room.seq.log.size != before.seq.log.size || srv.room.epoch != before.epoch then
+    for _ in [0:srv.held.size] do
+      let (srv', h, resp) := srv.release 0
+      srv := srv'
+      toTab := toTab.push (h, resp)
+      st := { st with woken := st.woken + 1 }
+  return ({ w with srv, toTab }, st, resp)
 
 /-- A click: mostly "Take a seat" (shift 4 does not exist), sometimes "Leave". -/
 def click : SimM Together.Msg := do
   if (← chance 6 20) then return .ui .leave
   return .ui (.take (← below 5))
+
+/-- A number of up to 124 bits, as a secret would be. -/
+def genSecret : SimM Nat := do return ((← below (2 ^ 62)) * 2 ^ 62 + (← below (2 ^ 62))) * 1024 + (← below 1024)
+
+/-- A request nobody may make: under a tab's id without its secret, or with its id and secret for
+another epoch, or a body that is not a request. It must be refused with the right status and
+leave the room as it is. -/
+def forgery (w : World) (st : Stats) : SimM (World × Stats) := do
+  let i ← below w.tabs.size
+  let m := w.tabs[i]!
+  let epoch := w.srv.room.epoch
+  let next := w.srv.room.seq.next.getD m.client.id 0
+  let q : Proto.Request := { epoch, id := m.client.id, secret := m.secret, start := ← below (w.srv.room.seq.log.size + 2),
+                             firstSeq := next, msgs := [← genMsg] }
+  let kind ← below 4
+  if kind < 2 && !m.joined then return (w, st)
+  let (body, status) ← match kind with
+    | 0 => do
+      let wrong ← match (← below 4) with
+        | 0 => pure w.rogue.secret
+        | 1 => pure (m.secret + 1)
+        | 2 => pure 0
+        | _ => genSecret
+      pure (Proto.encodeRequest { q with secret := wrong }, 403)
+    | 1 => do pure (Proto.encodeRequest { q with epoch := if (← chance 1 2) then epoch + 1 else epoch - 1 }, 409)
+    | _ => do
+      let texts := #["", "<html>502 Bad Gateway</html>", s!"{epoch} {m.client.id}", s!"{epoch} {m.client.id} x 0 0",
+                     s!"{epoch} {m.client.id} {m.secret} 0 0\nt 0", "-1 1 1 0 0"]
+      pure (texts[(← below texts.size)]!, 400)
+  let before := w.srv.room
+  let (w, st, resp) := serve w st { tab := w.tabs.size, url := if (← chance 1 2) then "sync" else "wait", body, k := fun _ => .tick } 0
+  let st := st.check ((resp.map (·.status)) == some status && sameRoom w.srv.room before)
+    s!"a request that had to be refused with {status} was answered {resp.map (·.status)}, or changed the room"
+  return (w, match kind with
+    | 0 => { st with forged := st.forged + 1 }
+    | 1 => { st with otherEpoch := st.otherEpoch + 1 }
+    | _ => { st with garbage := st.garbage + 1 })
 
 def step (w : World) (st : Stats) : SimM (World × Stats) := do
   let st := { st with steps := st.steps + 1 }
@@ -506,26 +649,30 @@ def step (w : World) (st : Stats) : SimM (World × Stats) := do
   else if kind < 37 then return feed w st i .tick
   else if kind < 39 then return feed w st i (.online !w.tabs[i]!.online)
   else if kind < 41 then
-    -- the rogue id sends a request of its own making: any position, a first sequence number at
-    -- or near the one the sequencer expects, messages of any kind (its response goes nowhere)
-    let next := w.srv.seq.next.getD rogue 0
-    let first ← match (← below 3) with
+    -- the rogue id sends a request of its own making, under its own id and secret: any position,
+    -- a first sequence number at or near the one the sequencer expects, messages of any kind,
+    -- line breaks included (its response goes nowhere)
+    let next := w.srv.room.seq.next.getD w.rogue.id 0
+    let firstSeq ← match (← below 3) with
       | 0 => pure next
       | 1 => pure (next + 1)
       | _ => below (next + 2)
-    let mut lines := [s!"{rogue} {← below (w.srv.seq.log.size + 2)} {first} {w.srv.epoch}"]
+    let mut msgs := []
     for _ in [0:(← below 3) + 1] do
-      lines := lines ++ [← (do if (← chance 1 4) then pure junk[(← below (junk.size - 1))]! else genMsg)]
-    let (w, st, _) := serve w st { tab := w.tabs.size, url := "sync", body := "\n".intercalate lines, k := fun _ => .tick }
+      msgs := msgs ++ [← (do if (← chance 1 4) then pure junk[(← below junk.size)]! else genMsg)]
+    let body := Proto.encodeRequest { epoch := w.rogue.epoch, id := w.rogue.id, secret := w.rogue.secret,
+                                      start := ← below (w.srv.room.seq.log.size + 2), firstSeq, msgs }
+    let (w, st, _) := serve w st { tab := w.tabs.size, url := "sync", body, k := fun _ => .tick } 0
     return (w, { st with rogueRequests := st.rogueRequests + 1 })
-  else if kind < 64 then
-    -- a request reaches the sequencer (two times in three the oldest), or fails on the way
+  else if kind < 43 then forgery w st
+  else if kind < 65 then
+    -- a request reaches the room (two times in three the oldest), or fails on the way
     if w.toServer.isEmpty then return (w, st)
     let j ← if (← chance 2 3) then pure 0 else below w.toServer.size
     let r := w.toServer[j]!
     let w := { w with toServer := w.toServer.eraseIdxIfInBounds j }
     if (← chance 1 20) then return ({ w with toTab := w.toTab.push (r, failure 0) }, { st with failedBefore := st.failedBefore + 1 })
-    let (w, st, resp) := serve w st r
+    let (w, st, resp) := serve w st r (← genSecret)
     match resp with
     | none => return (w, st)
     | some resp =>
@@ -542,82 +689,95 @@ def step (w : World) (st : Stats) : SimM (World × Stats) := do
     let (r, resp) := w.toTab[j]!
     return feed { w with toTab := (w.toTab.set! j w.toTab.back!).pop } st r.tab (r.k resp)
   else
-    -- a waiting request's time is up: it is answered with what there is
+    -- a held request's time is up: it is answered with what there is
     if w.srv.held.isEmpty then return (w, st)
-    let j ← below w.srv.held.size
-    let (r, start) := w.srv.held[j]!
-    return ({ w with srv := { w.srv with held := w.srv.held.eraseIdxIfInBounds j }, toTab := w.toTab.push (r, w.srv.reply start) },
-            { st with timedOut := st.timedOut + 1 })
+    let (srv, r, resp) := w.srv.release (← below w.srv.held.size)
+    return ({ w with srv, toTab := w.toTab.push (r, resp) }, { st with timedOut := st.timedOut + 1 })
 
 def World.settled (w : World) : Bool :=
-  w.tabs.all fun m => m.joined && m.client.pending.isEmpty && m.client.seen == w.srv.seq.log.size
+  w.tabs.all fun m => m.joined && m.client.pending.isEmpty && m.client.seen == w.srv.room.seq.log.size
 
 /-- A spell of fair delivery: every tab online; then, round after round, every request reaches
-the sequencer, every waiting request's time is up, every response reaches its tab, and every tab
-ticks. `false` if the tabs are not all caught up after 40 rounds. -/
-def settle (w : World) (st : Stats) : World × Stats × Bool := Id.run do
+the room, every held request's time is up, every response reaches its tab, and every tab ticks.
+`false` if the tabs are not all caught up after `rounds` rounds. -/
+def settle (w : World) (st : Stats) (rounds : Nat := 40) : World × Stats × Bool := Id.run do
   let mut w := w
   let mut st := st
   for i in [0:w.tabs.size] do
     (w, st) := feed w st i (.online true)
-  for _ in [0:40] do
+  for round in [0:rounds] do
     st := { st with rounds := st.rounds + 1 }
     let reqs := w.toServer
     w := { w with toServer := #[] }
     for r in reqs do
-      let (w', st', resp) := serve w st r
+      let (w', st', resp) := serve w st r (900000 + 1000 * round + w.srv.room.secrets.size)
       w := match resp with
         | some resp => { w' with toTab := w'.toTab.push (r, resp) }
         | none => w'
       st := st'
-    st := { st with timedOut := st.timedOut + w.srv.held.size }
-    w := { w with srv := { w.srv with held := #[] }, toTab := w.toTab ++ w.srv.held.map fun (r, start) => (r, w.srv.reply start) }
+    for _ in [0:w.srv.held.size] do
+      let (srv, r, resp) := w.srv.release 0
+      w := { w with srv, toTab := w.toTab.push (r, resp) }
+      st := { st with timedOut := st.timedOut + 1 }
     let resps := w.toTab
     w := { w with toTab := #[] }
     for (r, resp) in resps do
-      (w, st) := feed w st r.tab (r.k resp)
+      if r.tab < w.tabs.size then (w, st) := feed w st r.tab (r.k resp)
     if w.settled then return (w, st, true)
     for i in [0:w.tabs.size] do
       (w, st) := feed w st i .tick
   return (w, st, false)
 
-/-- Mid-flight: nothing a tab's user did is lost or doubled on its screen. Then, after a spell of
-fair delivery: every tab is caught up, shows the replay of the log, and finds everything its user
-did in the log, once and in order. -/
+/-- Mid-flight: nothing a tab's user did is lost or doubled on its screen, and the screen is the
+replay of the prefix the tab has with its pending messages on top. Then, after a spell of fair
+delivery: every tab is caught up, shows the replay of the log, and finds everything its user did
+in the log, once and in order. -/
 def checkpoint (w : World) (st : Stats) : World × Stats := Id.run do
   let mut st := { st with checkpoints := st.checkpoints + 1 }
-  let log := w.srv.seq.log.toList
+  let log := w.srv.room.seq.log.toList
   for i in [0:w.tabs.size] do
     let m := w.tabs[i]!
+    let c := m.client
     st := st.check (!m.lost) s!"tab {i} gave the log up for lost"
-    st := st.check ((ownOps m.client.id (log.take m.client.seen)).map (·.msg) ++ m.client.pending == w.sent[i]!)
+    st := st.check (((log.take c.seen).filter (·.1 == c.id)).map (·.2) ++ c.pending == w.sent[i]!)
       s!"tab {i}: its confirmed and pending messages are not what its user did"
+    st := { st with optimistic := st.optimistic + b2n (!c.pending.isEmpty) }.check
+      ((Together.app.shown m).seats == (replayFrom {} (log.take c.seen ++ c.pending.map fun x => (c.id, x))).seats)
+      s!"tab {i}: its screen is not the replay of its prefix with its pending messages on top"
   let (w, st', settled) := settle w st
   st := st'.check settled "the tabs are not all caught up after 40 rounds of fair delivery"
-  let log := w.srv.seq.log.toList
+  let log := w.srv.room.seq.log.toList
   let truth := replay log
   for i in [0:w.tabs.size] do
     let m := w.tabs[i]!
     st := st.check ((Together.app.shown m).seats == truth.seats) s!"tab {i} is caught up and does not show the replay of the log"
-    let own := ownOps m.client.id log
-    st := st.check (own.map (·.msg) == w.sent[i]! && own.map (·.seq) == List.range own.length)
+    st := st.check ((log.filter (·.1 == m.client.id)).map (·.2) == w.sent[i]!)
       s!"tab {i}: the log does not hold what its user did, once and in order"
   return (w, st)
 
+/-- The limits of the randomized rooms: short replies, so that a tab that is behind needs several
+round trips, and room to hold two requests only, so that a third is answered at once. -/
+def limits : Limits := { maxReply := 8, maxWaiting := 2 }
+
 def runWorld (epoch steps : Nat) (st : Stats) : SimM Stats := do
-  let (w, st) := World.new epoch 5 st
-  -- the sequencer has given the rogue its id already; the five tabs get the next ones
-  let mut w := { w with srv := { w.srv with ids := rogue } }
+  let (w, st) := World.new limits epoch 5 st
+  -- the rogue joins first, by a request of its own; the five tabs get the next ids
+  let rogueSecret ← genSecret
+  let (room, _) := w.srv.room.join limits rogueSecret
+  let mut w := { w with srv := { w.srv with room }, rogue := { id := 1, secret := rogueSecret, epoch } }
   let mut st := st
   for e in [0:steps] do
     (w, st) ← step w st
     if (e + 1) % (steps / 4) == 0 then (w, st) := checkpoint w st
   for m in w.tabs do
     st := { st with syncs := st.syncs + m.syncs, replays := st.replays + m.replays, errors := st.errors + m.errors }
+  let log := w.srv.room.seq.log.toList
+  st := st.check (w.srv.room.epoch == epoch) "a room of the randomized suite started over"
   return { st with worlds := st.worlds + 1, accepted := st.accepted + w.srv.accepted, ignored := st.ignored + w.srv.ignored,
-                   rogueEntries := st.rogueEntries + countOwn rogue w.srv.seq.log.toList,
-                   logTotal := st.logTotal + w.srv.seq.log.size,
-                   hash := fnv (fnv st.hash (replay w.srv.seq.log.toList).render) (toString w.srv.seq.log.size) }
+                   atOnce := st.atOnce + w.srv.atOnce,
+                   rogueEntries := st.rogueEntries + (log.filter (·.1 == w.rogue.id)).length,
+                   logTotal := st.logTotal + log.length,
+                   hash := fnv (fnv st.hash (replay log).render) (toString log.length) }
 
 def run (worlds steps : Nat) : SimM Stats := do
   let mut st : Stats := {}
@@ -628,19 +788,23 @@ def run (worlds steps : Nat) : SimM Stats := do
 /-- The counts the suite's claims rest on: each must be positive. -/
 def Stats.exercised (st : Stats) : List (String × Nat) :=
   [("ops accepted", st.accepted), ("ops sent again and ignored", st.ignored),
-   ("requests that failed on the way", st.failedBefore), ("responses lost after the sequencer acted", st.lostAfter),
+   ("requests that failed on the way", st.failedBefore), ("responses lost after the room acted", st.lostAfter),
    ("error pages", st.errorPages), ("waiting requests answered because the log grew", st.woken),
    ("waiting requests answered because their time was up", st.timedOut),
+   ("waiting requests answered at once at the cap", st.atOnce),
    ("replays over other tabs' entries", st.replays), ("failed requests counted by the tabs", st.errors),
-   ("log entries of the rogue id", st.rogueEntries)]
+   ("log entries of the rogue id", st.rogueEntries), ("forged requests refused", st.forged),
+   ("requests for another epoch refused", st.otherEpoch), ("garbage refused", st.garbage),
+   ("screens compared with pending messages on top", st.optimistic)]
 
 def Stats.report (st : Stats) : IO Unit := do
   IO.println s!"  {st.worlds} rooms of 5 tabs, {st.steps} steps, {st.acts} clicks, {st.requests} requests, {st.logTotal} log entries"
   IO.println s!"  ops accepted {st.accepted}, sent again and ignored {st.ignored}; requests failed on the way {st.failedBefore}, responses lost {st.lostAfter}, error pages {st.errorPages}"
   IO.println s!"  the rogue id: {st.rogueRequests} requests of its own making, {st.rogueEntries} log entries"
-  IO.println s!"  waiting requests held {st.held}: {st.woken} answered because the log grew, {st.timedOut} because their time was up"
+  IO.println s!"  refused, with the room unchanged: {st.forged} under a tab's id without its secret, {st.otherEpoch} for another epoch, {st.garbage} that are not requests"
+  IO.println s!"  waiting requests held {st.held}: {st.woken} answered because the log grew, {st.timedOut} because their time was up; {st.atOnce} answered at once at the cap"
   IO.println s!"  the tabs counted {st.syncs} replies applied, {st.replays} replays over other tabs' entries, {st.errors} failed requests"
-  IO.println s!"  sheets checked {st.views}; checkpoints {st.checkpoints}, {st.rounds} rounds of fair delivery in all; failed checks {st.fails.count}"
+  IO.println s!"  sheets checked {st.views}; checkpoints {st.checkpoints} ({st.optimistic} screens compared with pending messages on top), {st.rounds} rounds of fair delivery in all; failed checks {st.fails.count}"
 
 /-! ### Any response at all -/
 
@@ -657,18 +821,19 @@ structure LieStats where
 /-- A response no honest sequencer would send. -/
 def lie (m : Tab) : SimM Response := do
   let status := #[0, 200, 200, 200, 200, 200, 404, 409, 500, 502][(← below 10)]!
+  let epoch ← (do if (← chance 9 10) then pure m.epoch else pure (m.epoch + 1))
   let body ← match (← below 6) with
     | 0 => pure "<html>502 Bad Gateway</html>"
     | 1 => pure ""
-    | 2 => pure s!"{← below 6} {if (← chance 3 4) then m.epoch else m.epoch + 1}"
+    | 2 => do pure (Proto.encodeJoin { id := ← below 6, secret := ← below 100, epoch })
     | _ => do
       -- a well-formed reply, mostly for the tab's epoch and from where it is, so that it applies;
       -- its entries were never logged by anyone, and some are under the tab's own id
-      let mut ops := []
+      let mut entries := []
       for _ in [0:(← below 6)] do
-        ops := { client := ← below 6, seq := ← below 4, msg := ← (do if (← chance 1 6) then pure junk[(← below (junk.size - 1))]! else genMsg) } :: ops
+        entries := (← below 6, ← (do if (← chance 1 6) then pure junk[(← below junk.size)]! else genMsg)) :: entries
       let start ← if (← chance 3 4) then pure m.client.seen else below (m.client.seen + 3)
-      pure (Proto.encodeReply (if (← chance 19 20) then m.epoch else m.epoch + 1) start ops)
+      pure (Proto.encodeReply { epoch, start, entries })
   return { ok := status == 200, status, body }
 
 /-- The real program fed arbitrary messages, from `init`. Only the sheet's rule is checked, and
@@ -700,16 +865,60 @@ end Prog
 
 /-! ## Fixed scenarios -/
 
-def expect (ok : Bool) (what : String) : IO Unit :=
-  unless ok do throw (IO.userError s!"FAILED: {what}")
+/-- Characters a text format could trip over: its own separators and escapes, control characters,
+digits, and characters of two, three and four bytes. -/
+def alphabet : Array Char :=
+  #['\n', ' ', '\\', 'n', 's', 'a', '0', '9', '\r', '\t', Char.ofNat 0, 'é', '語', '😀', Char.ofNat 0xFEFF, '_', '-']
 
-def expectEq [BEq α] [ToString α] (got want : α) (what : String) : IO Unit :=
-  unless got == want do throw (IO.userError s!"FAILED: {what}\n  got:  {got}\n  want: {want}")
+def genText : SimM String := do
+  let mut s := ""
+  for _ in [0:(← below 9)] do
+    s := s.push alphabet[(← below alphabet.size)]!
+  return s
 
-instance : ToString (Op String) := ⟨Proto.encodeOp⟩
+/-- Zero, small, large, or of more than 64 bits. -/
+def genNat : SimM Nat := do
+  match (← below 4) with
+  | 0 => pure 0
+  | 1 => below 10
+  | 2 => below 1000000
+  | _ => Prog.genSecret
+
+/-- The text format on random content: whatever the texts and numbers, decoding the encoding
+gives them back. Returns how many cases ran, and how many texts held a line break, a space, a
+backslash, a character outside ASCII, or nothing. -/
+def formatProperty (cases : Nat) : SimM (Except String (Nat × Nat × Nat × Nat × Nat × Nat)) := do
+  let mut counts := (0, 0, 0, 0, 0)
+  for _ in [0:cases] do
+    let mut msgs := []
+    for _ in [0:(← below 5)] do
+      msgs := (← genText) :: msgs
+    for t in msgs do
+      let (a, b, c, d, e) := counts
+      counts := (a + b2n (t.contains '\n'), b + b2n (t.contains ' '), c + b2n (t.contains '\\'),
+                 d + b2n (t.toList.any (·.toNat > 127)), e + b2n t.isEmpty)
+      let f := Proto.escape t
+      if f.contains '\n' || f.contains ' ' then return .error s!"the field of {t.quote} holds a space or a line break: {f.quote}"
+      if Proto.unescape f != t then return .error s!"{t.quote} is escaped to {f.quote}, which unescapes to {(Proto.unescape f).quote}"
+    let q : Proto.Request := { epoch := ← genNat, id := ← genNat, secret := ← genNat, start := ← genNat, firstSeq := ← genNat, msgs }
+    if Proto.decodeRequest (Proto.encodeRequest q) != some q then return .error s!"a request does not come back: {(Proto.encodeRequest q).quote}"
+    if ((Proto.encodeRequest q).splitOn "\n").length != msgs.length + 1 then return .error s!"a request of {msgs.length} messages is not {msgs.length + 1} rows: {(Proto.encodeRequest q).quote}"
+    let mut entries := []
+    for m in msgs do
+      entries := (← genNat, m) :: entries
+    let r : Proto.Reply := { epoch := ← genNat, start := ← genNat, entries }
+    if Proto.decodeReply (Proto.encodeReply r) != some r then return .error s!"a reply does not come back: {(Proto.encodeReply r).quote}"
+    let j : Proto.Join := { id := ← genNat, secret := ← genNat, epoch := ← genNat }
+    if Proto.decodeJoin (Proto.encodeJoin j) != some j then return .error s!"a join reply does not come back: {(Proto.encodeJoin j).quote}"
+    -- bodies nobody encoded: the decoders must answer, whatever they answer
+    let garbage := " ".intercalate [← genText, toString (← genNat), ← genText]
+    if (Proto.decodeRequest garbage).isSome && (Proto.decodeReply garbage).isSome && (Proto.decodeJoin garbage).isSome then
+      return .error s!"{garbage.quote} is a request, a reply and a join reply at once"
+  let (a, b, c, d, e) := counts
+  return .ok (cases, a, b, c, d, e)
 
 /-- The sheet's steps, its codec, and the text format of the round trips. -/
-def formats : IO Unit := do
+def formats (rng : Rng) : IO Unit := do
   -- a take, a take in a full shift, a take by a seated visitor, a leave, a leave by nobody
   expectEq (Seats.machine.run Seats.machine.init [(1, .take 1), (2, .take 1), (3, .take 1), (2, .take 0), (4, .take 0),
       (5, .take 0), (1, .leave), (9, .leave), (3, .take 1), (6, .take 4)]).render "0: 4; 1: 2, 3; 2: ; 3: " "the sheet's steps"
@@ -718,56 +927,261 @@ def formats : IO Unit := do
   for s in junk do
     expect (Seats.dec s).isNone s!"{s.quote} decodes"
   -- join
-  expectEq ((Proto.decodeJoin (Proto.encodeJoin { id := 7, epoch := 123456789 })).map fun j => (j.id, j.epoch)) (some (7, 123456789)) "join round trip"
+  expectEq (Proto.encodeJoin { id := 7, secret := 99, epoch := 123456789 }) "7 99 123456789" "a join reply"
   expect (Proto.decodeJoin "<html>").isNone "an error page is not a join reply"
+  expect (Proto.decodeJoin "7 99").isNone "a join reply without its epoch is refused"
   -- a request carries the tab's position and its pending messages as ops numbered from `acked`
-  let c : Client Seats.State String := { Client.new Seats.wire 3 with seen := 40, acked := 5, pending := ["t 0", "l", "", "t 2"] }
-  match Proto.decodeRequest (Proto.encodeRequest 99 c) with
+  let c : Client Seats.State String := { Client.new Seats.wire 3 with seen := 40, acked := 5, pending := ["t 0", "l", "", "a\nb", "\\n", "t 2"] }
+  let body := Proto.encodeRequest (Proto.request 99 4242 c)
+  expectEq body "99 3 4242 40 5\nt\\s0\nl\n\na\\nb\n\\\\n\nt\\s2" "a request"
+  match Proto.decodeRequest body with
   | none => throw (IO.userError "FAILED: a request does not decode")
   | some q =>
-    expectEq (q.client, q.start, q.epoch) (3, 40, 99) "request head"
-    expectEq q.ops c.outbox "a request carries the outbox"
+    expectEq (q.epoch, q.id, q.secret, q.start, q.firstSeq) (99, 3, 4242, 40, 5) "request head"
+    expect (q.ops == c.outbox) "a request carries the outbox"
   let idle : Client Seats.State String := { Client.new Seats.wire 3 with seen := 40, acked := 5 }
-  expectEq ((Proto.decodeRequest (Proto.encodeRequest 99 idle)).map (·.ops)) (some []) "a request with nothing pending"
-  -- a long pending queue goes out as a prefix that fits the budget
+  expectEq ((Proto.decodeRequest (Proto.encodeRequest (Proto.request 99 1 idle))).map (·.msgs)) (some []) "a request with nothing pending"
+  expectEq ((Proto.decodeRequest (Proto.encodeRequest (Proto.request 99 1 { idle with pending := [""] }))).map (·.msgs)) (some [""])
+    "a request with one empty message is not a request with none"
+  -- a long pending queue goes out as a prefix: at most `maxMsgs` messages and `maxMsgBytes` bytes
   let big : Client Seats.State String := { Client.new Seats.wire 3 with pending := List.replicate 20000 "t 1" }
-  let body := Proto.encodeRequest 1 big
-  match Proto.decodeRequest body with
-  | none => throw (IO.userError "FAILED: a big request does not decode")
-  | some q =>
-    expect (q.ops.length == Proto.maxRequestBytes / 4 && body.utf8ByteSize ≤ Proto.maxRequestBytes + 64)
-      s!"a big request carries a bounded prefix ({q.ops.length} ops, {body.utf8ByteSize} bytes)"
-    expectEq q.ops (big.outbox.take q.ops.length) "the prefix is the head of the outbox"
-  let huge : Client Seats.State String := { Client.new Seats.wire 3 with pending := ["".pushn 'x' 100000, "l"] }
-  expectEq ((Proto.decodeRequest (Proto.encodeRequest 1 huge)).map (·.ops.length)) (some 1) "a message over the budget goes out alone"
+  let q := Proto.request 1 1 big
+  expect (q.msgs.length == Proto.maxMsgs && q.ops == big.outbox.take q.msgs.length) s!"a long queue goes out as its first {Proto.maxMsgs} messages ({q.msgs.length})"
+  let wide : Client Seats.State String := { Client.new Seats.wire 3 with pending := List.replicate 50 ("".pushn 'x' 300) }
+  expectEq (Proto.request 1 1 wide).msgs.length 3 "long messages: as many as fit in the byte budget"
+  -- the largest request a tab builds fits the default limits of a room
+  let worst : Client Seats.State String :=
+    { Client.new Seats.wire 1000 with seen := 10000, acked := 10000, pending := List.replicate 300 "\n\n\n\n\n" }
+  let body := Proto.encodeRequest (Proto.request (2 ^ 64 - 1) (2 ^ 128 - 1) worst)
+  expect (body.utf8ByteSize ≤ ({} : Limits).maxBytes && (Proto.request 0 0 worst).msgs.length ≤ ({} : Limits).maxMsgs)
+    s!"the largest request a tab builds ({body.utf8ByteSize} bytes) fits the default limits"
   -- a reply
-  let ops : List (Op String) := [⟨1, 0, "t 0"⟩, ⟨2, 0, ""⟩, ⟨1, 1, "a b  c"⟩, ⟨3, 7, "l"⟩]
-  expectEq ((Proto.decodeReply (Proto.encodeReply 5 17 ops)).map fun r => (r.epoch, r.start, r.ops)) (some (5, 17, ops)) "reply round trip"
-  expectEq ((Proto.decodeReply (Proto.encodeReply 5 17 [])).map fun r => (r.epoch, r.start, r.ops)) (some (5, 17, [])) "empty reply round trip"
-  expect (Proto.decodeReply "5 17\n1 0 t 0\nx 1 l").isNone "a reply with a malformed line is refused whole"
+  let entries : List (Nat × String) := [(1, "t 0"), (2, ""), (1, "a b  c"), (3, "l\nl"), (4, "\\")]
+  expectEq (Proto.encodeReply { epoch := 5, start := 17, entries }) "5 17\n1 t\\s0\n2 \n1 a\\sb\\s\\sc\n3 l\\nl\n4 \\\\" "a reply"
+  expect (Proto.decodeReply (Proto.encodeReply { epoch := 5, start := 17, entries }) == some { epoch := 5, start := 17, entries }) "reply round trip"
+  expect (Proto.decodeReply "5 17" == some { epoch := 5, start := 17, entries := [] }) "a reply with no entries"
+  expect (Proto.decodeReply "5 17\n1 t\\s0\nx l").isNone "a reply with a malformed row is refused whole"
+  expect (Proto.decodeReply "5 17\n1 t 0").isNone "a reply whose message holds a bare space is refused"
+  expect (Proto.decodeReply "<html>502 Bad Gateway</html>").isNone "an error page is not a reply"
   -- a long reply is decoded and received in one piece (no recursion as deep as the reply is long)
-  let long : List (Op String) := (List.range 20000).map fun k => ⟨k % 7 + 1, k / 7, if k % 3 == 0 then "l" else s!"t {k % 5}"⟩
-  match Proto.decodeReply (Proto.encodeReply 5 0 long) with
+  let long : List (Nat × String) := (List.range 20000).map fun k => (k % 7 + 1, if k % 3 == 0 then "l" else s!"t {k % 5}")
+  match Proto.decodeReply (Proto.encodeReply { epoch := 5, start := 0, entries := long }) with
   | none => throw (IO.userError "FAILED: a long reply does not decode")
   | some r =>
-    let c := (Client.new Seats.wire 3).receive Seats.wire r.start r.ops
-    expect (c.seen == 20000 && c.acked == countOwn 3 long && (c.view Seats.wire).seats == (replay long).seats) "a long reply is received whole"
-  expect (Proto.decodeReply "<html>502 Bad Gateway</html>").isNone "an error page is not a reply"
-  IO.println "sheet and formats: ok"
+    let c := (Client.new Seats.wire 3).receive Seats.wire r.start r.entries
+    expect (c.seen == 20000 && c.acked == (long.filter (·.1 == 3)).length && (c.view Seats.wire).seats == (replay long).seats) "a long reply is received whole"
+  -- random content
+  match (formatProperty 4000).run' rng with
+  | .error e => throw (IO.userError s!"FAILED: {e}")
+  | .ok (cases, breaks, spaces, backslashes, nonAscii, empty) =>
+    expect (breaks > 0 && spaces > 0 && backslashes > 0 && nonAscii > 0 && empty > 0) "the random texts cover every kind"
+    IO.println s!"sheet and formats: ok ({cases} random requests, replies and join replies come back; of their texts {breaks} held a line break, {spaces} a space, {backslashes} a backslash, {nonAscii} a character outside ASCII, {empty} were empty)"
+
+/-- The pure functions of the room against requests nobody should make, and at each limit. -/
+def room : IO Unit := do
+  let lim : Limits := { maxReply := 8 }
+  let enc (id secret start firstSeq : Nat) (msgs : List String) (epoch : Nat := 77) : String :=
+    Proto.encodeRequest { epoch, id, secret, start, firstSeq, msgs }
+  -- two tabs join
+  let (r, a) := ({ epoch := 77 } : Room).join lim 1111
+  expect (a == .joined { id := 1, secret := 1111, epoch := 77 }) "the first tab gets id 1 and its secret"
+  let (r, a) := r.join lim 2222
+  expect (a == .joined { id := 2, secret := 2222, epoch := 77 }) "the second tab gets id 2"
+  -- an honest request: its ops go into the log under its id, and it gets the log from where it is
+  let (r, a) := r.sync lim (enc 1 1111 0 0 ["t 1", "a\nb"]) false
+  expect (a == .entries { epoch := 77, start := 0, entries := [(1, "t 1"), (1, "a\nb")] }) "an honest request is answered with the log"
+  -- what must be refused, and must leave the room as it is
+  let refusals : List (String × String × Answer) := [
+    ("an id nobody was given", enc 3 1111 0 0 ["l"], .refused),
+    ("id 0", enc 0 0 0 0 ["l"], .refused),
+    ("a huge id", enc (10 ^ 40) 1111 0 0 ["l"], .refused),
+    ("another tab's id with one's own secret", enc 1 2222 2 2 ["l"], .refused),
+    ("the right id with a wrong secret", enc 1 1112 2 2 ["l"], .refused),
+    ("the right id with no secret", enc 1 0 2 2 ["l"], .refused),
+    ("the right id and secret for an old epoch", enc 1 1111 2 2 ["l"] 76, .gone),
+    ("the right id and secret for a huge epoch", enc 1 1111 2 2 ["l"] (10 ^ 300), .gone),
+    ("an empty body", "", .malformed),
+    ("an error page", "<html>502 Bad Gateway</html>", .malformed),
+    ("four numbers", "77 1 1111 2", .malformed),
+    ("six numbers", "77 1 1111 2 2 9", .malformed),
+    ("a negative number", "77 1 1111 -2 2", .malformed),
+    ("a word for a number", "77 1 1111 two 2", .malformed),
+    ("two spaces in the first row", "77 1 1111  2 2", .malformed),
+    ("a message row with a bare space", "77 1 1111 2 2\nt 0", .malformed),
+    ("a body over the limit", enc 1 1111 2 2 ["".pushn 'x' 5000], .tooLarge),
+    ("a huge number over the limit", enc 1 1111 (10 ^ 5000) 2 [], .tooLarge),
+    ("more messages than the limit", enc 1 1111 2 2 (List.replicate (Proto.maxMsgs + 1) "l"), .tooLarge)]
+  for (what, body, want) in refusals do
+    for wait in [false, true] do
+      let (r', a) := r.sync lim body wait
+      expect (a == want) s!"{what}: the wrong answer"
+      expect (sameRoom r' r) s!"{what}: the room changed"
+  -- huge numbers that fit in a body: a tab far ahead gets nothing, ops from the far future are ignored
+  let (r', a) := r.sync lim (enc 1 1111 (10 ^ 300) 2 []) false
+  expect (a == .entries { epoch := 77, start := 10 ^ 300, entries := [] } && sameRoom r' r) "a tab far ahead of the log gets nothing"
+  let (r', a) := r.sync lim (enc 1 1111 2 (10 ^ 300) ["l", "l"]) false
+  expect (a == .entries { epoch := 77, start := 2, entries := [] } && sameRoom r' r) "ops numbered from the far future are ignored"
+  -- replayed: the same request again appends nothing and gets the same answer
+  let again := enc 2 2222 0 0 ["t 0", "l"]
+  let (r, a1) := r.sync lim again false
+  let (r', a2) := r.sync lim again false
+  expect (a1 == a2 && sameRoom r' r && r.seq.log.size == 4) "a request that arrives twice is in the log once"
+  -- reordered: a later request of a tab arrives before an earlier one
+  let (r, _) := r.sync lim (enc 1 1111 4 2 ["t 2", "l", "t 3"]) false
+  let (r, _) := r.sync lim (enc 1 1111 4 2 ["t 2"]) false
+  expectEq ((r.seq.log.toList.filter (·.1 == 1)).map (·.2)) ["t 1", "a\nb", "t 2", "l", "t 3"] "requests that arrive out of order: each message once, in order"
+  -- a tab writes under its own id only
+  let before := r.seq.log.toList.filter (·.1 == 1)
+  let (r, _) := r.sync lim (enc 2 2222 0 2 ["t 1", "t 2", "l"]) false
+  expect (r.seq.log.toList.filter (·.1 == 1) == before && r.seq.log.size == 10) "a tab's request changes no other tab's entries"
+  -- a tab far behind: at most `maxReply` entries per reply
+  let mut seen := 0
+  let mut trips := 0
+  for _ in [0:10] do
+    let (_, a) := r.sync lim (enc 1 1111 seen 5 []) false
+    match a with
+    | .entries rep =>
+      expect (rep.entries.length ≤ lim.maxReply && rep.entries == (r.seq.log.toList.drop seen).take lim.maxReply) "a reply is a slice of the log"
+      if !rep.entries.isEmpty then trips := trips + 1
+      seen := seen + rep.entries.length
+    | _ => throw (IO.userError "FAILED: a reply is not entries")
+  expectEq (seen, trips) (10, 2) "a tab that is behind catches up over several replies"
+  -- held requests: at most `maxWaiting`; one more is answered at once
+  let lim2 : Limits := { maxWaiting := 2 }
+  let (r, h1) := r.sync lim2 (enc 1 1111 10 5 []) true
+  let (r, h2) := r.sync lim2 (enc 2 2222 10 5 []) true
+  let (r, h3) := r.sync lim2 (enc 1 1111 10 5 []) true
+  expect (h1 == .hold 77 10 && h2 == .hold 77 10 && r.waiting == 2) "a request that may wait and has nothing to get is held"
+  expect (h3 == .entries { epoch := 77, start := 10, entries := [] }) "beyond the cap a request is answered at once, with nothing"
+  let (r, _) := r.sync lim2 (enc 2 2222 10 5 ["l"]) true
+  let (r, a) := r.resume lim2 77 10
+  expect (a == .entries { epoch := 77, start := 10, entries := [(2, "l")] } && r.waiting == 1) "a held request is answered with the new entries"
+  let (r, a) := r.sync lim2 (enc 1 1111 11 5 []) true
+  expect (a == .hold 77 11 && r.waiting == 2) "and there is room to hold another"
+  -- the limit of ids: the next join starts the room over
+  let lim3 : Limits := { maxIds := 2, maxWaiting := 2 }
+  let (r2, a) := r.join lim3 3333
+  expect (a == .joined { id := 1, secret := 3333, epoch := 78 }) "after the last id, a join starts the room over under the next epoch"
+  expect (r2.seq.log.isEmpty && r2.secrets.size == 1 && r2.waiting == 0) "the new room is empty"
+  let (r2', a) := r2.sync lim3 (enc 1 1111 11 5 ["l"]) false
+  expect (a == .gone && sameRoom r2' r2) "a tab of the old epoch is told so and changes nothing"
+  expect ((r2.resume lim3 77 11).2 == .gone && (r2.resume lim3 77 11).1.waiting == 0) "a request held by the old room is told so"
+  let (r2, a) := r2.sync lim3 (enc 1 3333 0 0 ["t 0"] 78) false
+  expect (a == .entries { epoch := 78, start := 0, entries := [(1, "t 0")] } && r2.seq.log.size == 1) "the new room works"
+  -- the limit of the log: a request that would overflow it starts the room over
+  let lim4 : Limits := { maxLog := 13 }
+  let (r3, a) := r.sync lim4 (enc 2 2222 11 6 ["l", "l"]) false
+  expect (a matches .entries _ && r3.seq.log.size == 13) "a request that fills the log to its limit is taken"
+  let (r4, a) := r3.sync lim4 (enc 2 2222 13 6 ["l", "l"]) false
+  expect (a matches .entries _ && r4.seq.log.size == 13) "sent again, it adds nothing and is answered"
+  let (r4, a) := r3.sync lim4 (enc 1 1111 13 5 ["l"]) false
+  expect (a == .gone && r4.epoch == 78 && r4.seq.log.isEmpty && r4.secrets.isEmpty) "one more entry: the room starts over, and the request is told its epoch is gone"
+  IO.println "room: ok (hostile requests refused with the room unchanged; replayed, reordered, far ahead, far behind; the limits)"
 
 open Prog in
-/-- Two tabs through the real program and a sequencer, by hand. -/
+/-- The forgery the spike showed: one request under another tab's id made that tab's pending
+change vanish. Now it is refused, and the victim's change reaches the log. -/
+def forged : IO Unit := do
+  let lim : Limits := {}
+  let (r, v) := open_ Together.app lim { epoch := 856099317 }
+  expectEq v.status.id (some 1) "the victim joins as Visitor 1"
+  -- offline, she takes the Door
+  let (r, v, _) := tell Together.app lim r v (.online false)
+  let (r, v, _) := tell Together.app lim r v (.ui (.take 0))
+  expectEq ((Together.app.shown v).render, v.status.pending, r.seq.log.size) ("0: 1; 1: ; 2: ; 3: ", 1, 0) "offline, her click is pending"
+  -- the spike's request, "1 0 0 <epoch>" then "t 3 mallory", in today's format: under her id, with every secret but hers
+  for guess in [0, 1, v.secret + 1, v.secret - 1, 856099317] do
+    let body := Proto.encodeRequest { epoch := r.epoch, id := 1, secret := guess, start := 0, firstSeq := 0, msgs := ["t 3"] }
+    let (r', a) := r.sync lim body false
+    expect (a == .refused && sameRoom r' r) s!"a request under her id with the secret {guess} is refused"
+  -- the forger joins, tries its own secret under her id, and can only act as itself
+  let (r, a) := r.join lim 424242
+  expect (a == .joined { id := 2, secret := 424242, epoch := r.epoch }) "the forger joins"
+  let (r', a) := r.sync lim (Proto.encodeRequest { epoch := r.epoch, id := 1, secret := 424242, start := 0, firstSeq := 0, msgs := ["t 3"] }) false
+  expect (a == .refused && sameRoom r' r) "its own secret does not open her id"
+  let (r, a) := r.sync lim (Proto.encodeRequest { epoch := r.epoch, id := 2, secret := 424242, start := 0, firstSeq := 0, msgs := ["t 3"] }) false
+  expect (a == .entries { epoch := r.epoch, start := 0, entries := [(2, "t 3")] }) "under its own id it takes a seat for itself"
+  -- back online: her click reaches the log and is confirmed
+  let (r, v, _) := tell Together.app lim r v (.online true)
+  expectEq r.seq.log.toList [(2, "t 3"), (1, "t 0")] "her click is in the log, under her id"
+  expectEq ((Together.app.shown v).render, v.status.pending, v.status.errors) ("0: 1; 1: ; 2: ; 3: 2", 0, 0) "and on her screen, confirmed"
+  IO.println "forged request: ok (refused without her secret; her pending click reached the log)"
+
+open Prog in
+/-- A tab that was offline for 1,100 clicks catches up over several round trips. -/
+def longOffline : IO Unit := do
+  let lim : Limits := {}
+  let (r, m) := open_ Together.app lim { epoch := 5 }
+  let (r, other) := open_ Together.app lim r
+  let (r, m, _) := tell Together.app lim r m (.online false)
+  let (r, m) := (List.range 1100).foldl (init := (r, m)) fun (r, m) k =>
+    let (r, m, _) := tell Together.app lim r m (.ui (if k % 2 == 0 then .take (k / 2 % 4) else .leave))
+    (r, m)
+  expectEq (m.status.pending, r.seq.log.size) (1100, 0) "1,100 clicks are pending"
+  let sent := m.client.pending
+  -- meanwhile the other tab acts, so that this one is behind as well
+  let (r, other, _) := tell Together.app lim r other (.ui (.take 3))
+  let (r, m, urls) := tell Together.app lim r m (.online true)
+  let syncs := (urls.filter (· == "sync")).size
+  expect (syncs ≥ 6) s!"it takes several requests ({syncs})"
+  expectEq (m.status.pending, m.status.errors, m.client.seen) (0, 0, 1101) "every click is confirmed, and no request failed"
+  expect ((r.seq.log.toList.filter (·.1 == 1)).map (·.2) == sent) "the log holds its 1,100 messages, once and in order"
+  expect ((Together.app.shown m).seats == (replay r.seq.log.toList).seats) "it shows the replay of the log"
+  let (_, other, _) := tell Together.app lim r other .tick
+  expect ((Together.app.shown other).seats == (replay r.seq.log.toList).seats && other.client.seen == 1101) "and so does the other tab, over several replies"
+  IO.println s!"long offline: ok (1,100 pending messages reached the log in {syncs} requests)"
+
+/-- A second shared app, whose messages are arbitrary text: a board of (sender, text) lines. -/
+def board : Shared (List (Nat × String)) String Unit String :=
+  { machine := { init := [], step := fun who text s => s ++ [(who, text)] }, codec := { enc := id, dec := some },
+    initLocal := fun _ => (), update := fun text _ _ => ((), [text]), view := fun _ _ _ => .text "" }
+
+open Prog in
+/-- Any message text survives the program, the format and the room; a text too long for any
+request is not queued. -/
+def anyText : IO Unit := do
+  let lim : Limits := {}
+  let (r, a) := open_ board lim { epoch := 9 }
+  let (r, b) := open_ board lim r
+  let texts := ["a\nb", "", " ", "\\", "\\n", "\\s", "x y\\", "line one\r\nline two\n", "\t", "é語😀", (Char.ofNat 0).toString,
+                (Char.ofNat 0xFEFF).toString ++ "bom", "1 2 3", "l", "".pushn '\n' Proto.maxMsgBytes]
+  let (r, a) := texts.foldl (init := (r, a)) fun (r, a) t =>
+    let (r, a, _) := tell board lim r a (.ui t)
+    (r, a)
+  let want := texts.map fun t => (1, t)
+  expect (r.seq.log.toList == want) "every text is one log entry, as it was typed"
+  let (_, b, _) := tell board lim r b .tick
+  expect (board.shown b == want && board.shown a == want) "and both tabs replay it"
+  -- too long for any request: not queued, and the tab is not stuck
+  let (r, a, _) := tell board lim r a (.ui ("".pushn 'x' (Proto.maxMsgBytes + 1)))
+  expect (a.status.pending == 0 && r.seq.log.size == texts.length) "a message over the limit is not queued"
+  let (r, a, _) := tell board lim r a (.ui "after")
+  expect (a.status.pending == 0 && r.seq.log.toList.getLast? == some (1, "after")) "and the next message goes through"
+  IO.println s!"any text: ok ({texts.length} texts with line breaks, spaces, backslashes, control characters and none at all, each one log entry)"
+
+/-- Is the timer on? -/
+def ticking (m : Prog.Tab) : Bool := match Together.program.subscriptions m with
+  | .every .. => true
+  | _ => false
+
+open Prog in
+/-- Two tabs through the real program and the room, by hand. -/
 def scenarios : IO Unit := do
-  let (w, st) := World.new 77 2 {}
+  let lim : Limits := {}
+  let (w, st) := World.new lim 77 2 {}
   -- nothing shared can be done before the tab has an id
   let (w, st) := feed w st 0 (.ui (.take 0))
   expect (w.tabs[0]!.client.pending.isEmpty && w.tabs[0]!.status.id.isNone) "a click before join is dropped"
   -- a failed request is not a join reply, whatever its body
-  let (m', _) := Together.program.update (.joined (failure 500 "3 77")) w.tabs[0]!
+  let (m', _) := Together.program.update (.joined (failure 500 "3 5 77")) w.tabs[0]!
   expect (!m'.joined && m'.errors == 1 && !m'.busy) "a failed join request does not join"
   let (w, st, settled) := settle w st
   expect settled "two tabs join"
-  expectEq (w.tabs.map (·.status.id)).toList [some 1, some 2] "ids from the sequencer"
+  expectEq (w.tabs.map (·.status.id)).toList [some 1, some 2] "ids from the room"
+  expect (w.tabs[0]!.secret != w.tabs[1]!.secret && w.tabs.all (·.epoch == 77)) "each tab has its secret and the epoch"
+  -- a second join reply does not change a tab's id or secret
+  let (m', _) := Together.program.update (.joined (ok "9 9 77")) w.tabs[0]!
+  expect (m'.status.id == some 1 && m'.secret == w.tabs[0]!.secret) "a tab joins once"
   -- double booking: both offline, both take the one Door seat, both back online
   let (w, st) := feed w st 0 (.online false)
   let (w, st) := feed w st 1 (.online false)
@@ -780,45 +1194,77 @@ def scenarios : IO Unit := do
   expect (w.toServer.size == asked && w.tabs.all (·.status.pending == 1)) "offline tabs send nothing"
   let (w, st, settled) := settle w st
   expect settled "the two tabs catch up"
-  let sheet := (replay w.srv.seq.log.toList).render
-  expectEq w.srv.seq.log.size 2 "both takes are in the log"
+  let sheet := (replay w.srv.room.seq.log.toList).render
+  expectEq w.srv.room.seq.log.size 2 "both takes are in the log"
   expect (sheet == "0: 1; 1: ; 2: ; 3: " || sheet == "0: 2; 1: ; 2: ; 3: ") s!"one visitor holds the Door seat ({sheet})"
   expectEq (w.tabs.map fun m => (Together.app.shown m).render).toList [sheet, sheet]
     "caught up with nothing pending, both tabs show the replay of the log"
+  expectEq (w.tabs.map (·.status.replays)).toList.sum 1 "the tab whose take came second counts one replay over the other's entry"
   let m := w.tabs[0]!
-  -- a reply with no entries is not followed by a request; the next tick asks again
-  let empty := ok (Proto.encodeReply 77 m.client.seen [])
-  let (idle, cmd) := Together.program.update (.polled empty) { m with polling := true }
-  expect ((fetches 0 cmd #[]).isEmpty && !idle.polling) "a waiting request answered with nothing is not issued again at once"
-  expectEq ((fetches 0 (Together.program.update .tick idle).2 #[]).map (·.url)).toList [s!"sync?wait={Sync.waitMs}"] "the next tick issues it again"
-  let (_, cmd) := Together.program.update (.synced empty) { m with client := m.client.act "l", busy := true }
+  let reply (start : Nat) (entries : List (Nat × String)) (epoch : Nat := 77) := ok (Proto.encodeReply { epoch, start, entries })
+  -- no request in a loop: a waiting request that comes back with nothing is issued again at once
+  -- only if the timer has ticked since it was issued
+  let (idle, cmd) := Together.program.update (.polled (reply m.client.seen [])) { m with polling := true, quick := true }
+  expect ((fetches 0 cmd #[]).isEmpty && !idle.polling) "a waiting request answered at once with nothing is not issued again at once"
+  expectEq ((fetches 0 (Together.program.update .tick idle).2 #[]).map (·.url)).toList ["wait"] "the next tick issues it again"
+  let (_, cmd) := Together.program.update (.polled (reply m.client.seen [])) { m with polling := true, quick := false }
+  expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["wait"] "one that was held (the timer ticked meanwhile) is issued again at once"
+  let (_, cmd) := Together.program.update (.polled (failure 0)) { m with polling := true, quick := true }
+  expect (fetches 0 cmd #[]).isEmpty "a waiting request that failed at once is not issued again at once"
+  let (_, cmd) := Together.program.update (.synced (reply m.client.seen [])) { m with client := m.client.act "l", busy := true }
   expect (fetches 0 cmd #[]).isEmpty "a reply with nothing is not followed by a request at once, even with messages pending"
   -- a reply with entries is: there may be more
-  let (_, cmd) := Together.program.update (.polled (ok (Proto.encodeReply 77 m.client.seen [⟨2, 1, "l"⟩]))) { m with polling := true }
-  expectEq ((fetches 0 cmd #[]).map (·.url)).toList [s!"sync?wait={Sync.waitMs}"] "a waiting request answered with entries is issued again at once"
+  let (_, cmd) := Together.program.update (.polled (reply m.client.seen [(2, "l")])) { m with polling := true, quick := true }
+  expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["wait"] "a waiting request answered with entries is issued again at once"
   -- while the switch is off, a reply that still arrives is dropped
-  let (m', _) := Together.program.update (.polled (ok (Proto.encodeReply 77 m.client.seen [⟨2, 1, "l"⟩]))) { m with online := false }
+  let (m', _) := Together.program.update (.polled (reply m.client.seen [(2, "l")])) { m with online := false }
   expect (m'.client.seen == m.client.seen && m'.syncs == m.syncs) "offline, a reply that still arrives is dropped"
   -- a lie: three visitors nobody knows take the one Door seat, in a reply from where the tab is
-  let forged := Proto.encodeReply 77 m.client.seen [⟨7, 0, "l"⟩, ⟨8, 0, "t 0"⟩, ⟨9, 0, "t 0"⟩, ⟨7, 1, "t 1"⟩]
-  let (m', _) := Together.program.update (.synced (ok forged)) m
+  let (m', _) := Together.program.update (.synced (reply m.client.seen [(7, "l"), (8, "t 0"), (9, "t 0"), (7, "t 1")])) m
   expect (m'.syncs == m.syncs + 1 && okB (Together.app.shown m')) s!"a forged reply is applied and the sheet stays valid ({(Together.app.shown m').render})"
-  -- an error page changes nothing but the count of failed requests
+  -- an error page, a refusal: nothing changes but the count of failed requests
   let (m', _) := Together.program.update (.polled (ok "<html>502 Bad Gateway</html>")) m
   expect ((Together.app.shown m').render == sheet && m'.errors == m.errors + 1) "an error page changes nothing on the sheet"
+  let (m', _) := Together.program.update (.synced (failure 403 "unknown id or wrong secret")) m
+  expect ((Together.app.shown m').render == sheet && m'.errors == m.errors + 1 && !m'.lost) "a refusal changes nothing on the sheet"
   -- a reply under another epoch is not applied: the tab gives the log up
-  let (m', _) := Together.program.update (.synced (ok (Proto.encodeReply 78 m.client.seen [⟨2, 1, "l"⟩]))) m
+  let (m', _) := Together.program.update (.synced (reply m.client.seen [(2, "l")] 78)) m
   expect (m'.lost && m'.client.seen == m.client.seen) "a reply under another epoch is not applied"
-  -- the sequencer starts over under a new epoch: the tabs say so, stop asking and take no clicks
-  let w := { w with srv := { epoch := 78 }, toServer := #[], toTab := #[] }
+  -- idle: after `idleMs` without input the tab stops asking, and its timer stops
+  let mut quiet := { m with polling := false, busy := false, idle := 0 }
+  let mut asked := 0
+  for _ in [0 : Sync.idleMs / Sync.retryMs - 1] do
+    let (m', cmd) := Together.program.update .tick quiet
+    quiet := m'
+    asked := asked + (fetches 0 cmd #[]).size
+  expect (!quiet.status.paused && ticking quiet && asked == 1 && quiet.polling) "a quiet tab keeps its one waiting request open"
+  let (paused, cmd) := Together.program.update .tick quiet
+  expect (paused.status.paused && !ticking paused && (fetches 0 cmd #[]).isEmpty) s!"after {Sync.idleMs / 1000} s without input the tab is paused and its timer stops"
+  let (paused, cmd) := Together.program.update (.polled (reply paused.client.seen [])) paused
+  expect ((fetches 0 cmd #[]).isEmpty && !paused.polling) "a paused tab lets its waiting request end"
+  let (paused, cmd) := Together.program.update (.polled (reply paused.client.seen [(2, "l")])) { paused with polling := true }
+  expect ((fetches 0 cmd #[]).isEmpty && paused.client.seen == m.client.seen + 1) "what still arrives is applied, and nothing is asked"
+  let (resumed, cmd) := Together.program.update (.ui .resume) paused
+  expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["wait"] "the next input resumes it"
+  expect (!resumed.status.paused && ticking resumed && resumed.client.pending.isEmpty) "and its timer runs again"
+  let (resumed, cmd) := Together.program.update (.ui .leave) paused
+  expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["sync", "wait"] "a click resumes it too, and is sent"
+  expect (!resumed.status.paused && resumed.status.pending == 1) "with the click pending"
+  let mut polling := { m with long := false, polling := false, busy := false, idle := 0 }
+  for _ in [0 : Sync.idleMs / Sync.pollMs] do
+    polling := (Together.program.update .tick polling).1
+    polling := { polling with busy := false }
+  expect (polling.status.paused && (fetches 0 (Together.program.update .tick polling).2 #[]).isEmpty) "a polling tab pauses after the same time"
+  -- the room starts over under the next epoch: the tabs say so, stop asking and take no clicks
+  let w := { w with srv := { lim, room := w.srv.room.startOver }, toServer := #[], toTab := #[] }
   let (w, st) := feed w st 0 (.ui .leave)
-  let (w, st, _) := settle w st
-  expect (w.tabs.all (·.status.lost)) "after a restart every tab knows the log is lost"
-  expectEq w.srv.seq.log.size 0 "a tab of the old log puts nothing into the new one"
-  let asked := w.toServer.size
+  let (w, st, _) := settle w st 3
+  expect (w.tabs.all (·.status.lost)) "after the room started over every tab knows its log is gone"
+  expectEq w.srv.room.seq.log.size 0 "a tab of the old epoch puts nothing into the new log"
+  let before := w.toServer.size
   let (w, st) := feed w st 0 .tick
   let (w, st) := feed w st 0 (.ui (.take 2))
-  expect (w.toServer.size == asked && w.tabs[0]!.client.pending.length == 1) "a tab whose log is lost stops asking and takes no more clicks"
+  expect (w.toServer.size == before && w.tabs[0]!.client.pending.length == 1 && !ticking w.tabs[0]!) "a tab whose log is gone stops asking and takes no more clicks"
   expectEq st.fails.count 0 "every check on the way"
   IO.println "scenarios: ok"
 
@@ -841,11 +1287,11 @@ def runtime : IO Unit := do
   expect (effects.any (·.endsWith " POST join")) s!"init asks to join ({effects})"
   expect (effects.contains s!"interval {← lastCb r "interval "} {Sync.retryMs}") s!"init starts the timer ({effects})"
   let answer (pfx body : String) : IO Unit := do r.inst.callback (← lastCb r pfx) true s!"200\n{body}"
-  step "joined" (.joined (Prog.ok "1 77")) (answer "fetch cb=" "1 77")
-  expect ((← r.dom.get).effects.back? == some s!"fetch cb={← lastCb r "fetch cb="} POST sync?wait={Sync.waitMs}") "a joined tab opens its waiting request"
+  step "joined" (.joined (Prog.ok "1 5 77")) (answer "fetch cb=" "1 5 77")
+  expect ((← r.dom.get).effects.back? == some s!"fetch cb={← lastCb r "fetch cb="} POST wait") "a joined tab opens its waiting request"
   step "a click shows at once" (.ui (.take 0)) (r.click "id" "take-0")
   expect ((← r.dom.get).effects.back? == some s!"fetch cb={← lastCb r "fetch cb="} POST sync") "and is sent at once"
-  let reply := Proto.encodeReply 77 0 [⟨1, 0, "t 0"⟩]
+  let reply := Proto.encodeReply { epoch := 77, start := 0, entries := [(1, "t 0")] }
   step "confirmed" (.synced (Prog.ok reply)) (answer "fetch cb=" reply)
   step "a tick" .tick (do r.inst.callback (← lastCb r "interval ") true "")
   expectEq ((Together.app.shown (← model.get)).render, (← model.get).status.pending) ("0: 1; 1: ; 2: ; 3: ", 0) "Visitor 1 holds the Door seat"
@@ -858,10 +1304,14 @@ def main (args : List String) : IO UInt32 := do
   let seed := (match args.dropWhile (· != "--seed") with | _ :: s :: _ => s.toNat? | _ => none).getD 1
   let f := if long then 20 else 1
   IO.println s!"leanui-sync-tests (seed {seed}{if long then ", long" else ""})"
-  formats
+  let rng : Rng := ⟨seed.toUInt64 * 2654435761 + 88172645463325252⟩
+  formats rng
+  room
+  forged
+  longOffline
+  anyText
   scenarios
   runtime
-  let rng : Rng := ⟨seed.toUInt64 * 2654435761 + 88172645463325252⟩
   let mut bad : Array String := #[]
   let (core, rng) := (Core.run (100 * f) 1000).run rng
   IO.println "core: the proved functions and both sequencers, under a network that reorders, repeats and replays"
@@ -869,7 +1319,7 @@ def main (args : List String) : IO UInt32 := do
   bad := bad ++ core.fails.first.map (s!"core: {·}") ++ (core.exercised.filter (·.2 == 0)).map fun (what, _) => s!"core: no {what}"
   if core.fails.count > 0 then bad := bad.push s!"core: {core.fails.count} failed checks"
   let (prog, rng) := (Prog.run (20 * f) 2000).run rng
-  IO.println "program: the real Together program against a sequencer, over the text format, with faults"
+  IO.println "program: the real Together program against the room, over the text format, with faults and forgeries"
   prog.report
   bad := bad ++ prog.fails.first.map (s!"program: {·}") ++ (prog.exercised.filter (·.2 == 0)).map fun (what, _) => s!"program: no {what}"
   if prog.fails.count > 0 then bad := bad.push s!"program: {prog.fails.count} failed checks"

@@ -30,7 +30,7 @@ structure Sequencer.Refines (q : Sequencer μ) (sv : Server μ) : Prop where
   next : ∀ i, q.next.getD i 0 = countOwn i sv.log
 
 theorem Sequencer.refines_empty : ({} : Sequencer μ).Refines ({} : Server μ) :=
-  ⟨rfl, fun i => by simp [countOwn, ownOps]⟩
+  ⟨rfl, fun i => by simp [countOwn, ownEntries]⟩
 
 theorem Sequencer.refines_submit {q : Sequencer μ} {sv : Server μ} (h : q.Refines sv) (op : Op μ) :
     (q.submit op).Refines (sv.submit op) := by
@@ -42,9 +42,9 @@ theorem Sequencer.refines_submit {q : Sequencer μ} {sv : Server μ} (h : q.Refi
     rw [Std.HashMap.getD_insert, countOwn_append]
     by_cases hi : op.client = i
     · subst hi
-      simp [countOwn, ownOps, hseq]
+      simp [countOwn, ownEntries, hseq]
     · have : (op.client == i) = false := by simpa using hi
-      simp [this, countOwn, ownOps, hi, h.next i]
+      simp [this, countOwn, ownEntries, hi, h.next i]
   · exact h
 
 theorem Sequencer.refines_slice {q : Sequencer μ} {sv : Server μ} (h : q.Refines sv) (start n : Nat) :

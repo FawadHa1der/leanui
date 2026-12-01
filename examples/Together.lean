@@ -12,7 +12,8 @@ log and shows its own unconfirmed messages on top.
 A visitor is the id the sequencer gave their tab ("Visitor 3"); there is no name to type. The
 shared step is told who sent each message, so a message can take or leave a seat only for its own
 sender. A visitor is a tab, not a person: someone who opens the page twice, or reloads it, is two
-visitors, and the seat of a tab that is gone stays taken.
+visitors, and the seat of a tab that is gone stays taken until the sheet starts over (when the
+server restarts, or the room reaches one of its limits: `LeanUI.Sync.Room`).
 
 The shared logic is the pure function `Seats.step`. `examples/TogetherProofs.lean` proves that
 after every list of (sender, message) entries no shift has more people than seats and nobody
@@ -90,13 +91,16 @@ end Seats
 inductive Ui where
   | take (k : Nat)
   | leave
+  /-- Nothing shared and nothing local: any input resumes a tab that has stopped asking. -/
+  | resume
 
 abbrev Msg := Sync.Msg Ui
 
-/-- Every click is a shared message; nothing stays local to the tab. -/
+/-- A take or a leave is a shared message; nothing stays local to the tab. -/
 def uiUpdate : Ui → Unit → Seats.State → Unit × List Seats.Msg
   | .take k, _, _ => ((), [.take k])
   | .leave, _, _ => ((), [.leave])
+  | .resume, _, _ => ((), [])
 
 def visitor (i : Nat) : String := s!"Visitor {i}"
 
@@ -118,10 +122,14 @@ def view (_ : Unit) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   <main class="together">
     <h1>Who does which shift?</h1>
     <p id="me">
-      {if st.lost then "The server started a new sheet. Reload this page to join it."
+      {if st.lost then "This sheet is gone: the server started a new one. Reload this page to join it."
        else match st.id with
          | none => "Joining…"
          | some i => s!"You are {visitor i}."}
+    </p>
+    <p id="paused" if={st.paused && !st.lost}>
+      This tab stopped asking for changes after a while without input.{" "}
+      <button id="resume" onClick={.ui .resume}>Resume</button>
     </p>
     <table class="shifts"><tbody>
       {...(Seats.shifts.zipIdx.map fun ((label, cap), k) => shiftRow st s k label cap).toArray}

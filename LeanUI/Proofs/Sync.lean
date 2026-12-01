@@ -4,15 +4,18 @@ public import LeanUI.Sync
 # Shared state by replay, machine-checked
 
 Theorems about the definitions of `LeanUI.Sync`, for every `Machine` (every app) and every
-schedule. Everything here is proved with no `sorry` and only the standard axioms; the
-`#guard_msgs` blocks at the end make `lake build` fail if that ever changes.
+schedule. No `sorry`, and only the standard axioms: the `#guard_msgs` blocks at the end check
+that, on every `lake build`, for each theorem this header names and so for everything their
+proofs use.
 
 **The model.** `Sys` is a sequencer (`Server`), clients indexed by id, and a ghost record `sent`
 of what each user did. A schedule is any list of events (`Ev`):
 
 * `act i m`: user `i` does `m`; it shows on `i`'s screen at once;
-* `deliver i k`: the network hands the sequencer the `k`-th op client `i` produced: any op, any
-  number of times, in any order. Never delivering it is a schedule too;
+* `deliver i k`: the network hands the sequencer the op with id `i`, sequence number `k` and the
+  `k`-th message user `i` did: any such op, any number of times, in any order. Never delivering
+  it is a schedule too. When id `i` is client `i`'s alone, these are exactly the ops client `i`
+  has to send (`Sys.Own.outbox_genuine`);
 * `reply i start n`: client `i` receives entries `start, …, start + n - 1` of the log: any slice,
   at any time. A reply computed from an earlier, shorter log is such a slice (`stale_slice`), so
   stale, overlapping, repeated and reordered replies are schedules;
@@ -39,8 +42,9 @@ of what each user did. A schedule is any list of events (`Ev`):
 whatever is injected under the other ids:
 
 * `Sys.own_run`: the invariant `Sys.Own` holds for `i`.
-* `Sys.log_exactly_once`: the entries the log holds under id `i` are the first messages user `i`
-  did, in the order they were done, each once, numbered 0, 1, 2, …
+* `Sys.log_once_in_order`: the entries the log holds under id `i` are the first messages user
+  `i` did, each once, in the order they were done. A message that was never delivered is not
+  among them: this says what the log holds, not that a message arrives.
 * `Sys.nothing_lost`: nothing user `i` did is lost or doubled on `i`'s own screen: `i`'s messages
   in the log prefix it has received, followed by its pending messages, are exactly what `i` did,
   in order. This is about the screen and the log: it does not say that a pending message is ever
@@ -51,11 +55,16 @@ whatever is injected under the other ids:
   promise of delivery: the theorem exhibits a schedule, and nothing here says that a network
   follows it.
 
-`Server.submit_ownOps_of_ne` is what the second list rests on: an op submitted under one id,
+`Server.submit_ownEntries_of_ne` is what the second list rests on: an op submitted under one id,
 whatever it carries, leaves every other id's entries as they were. So a tab cannot act as another
 tab by what it submits under its own id. That an op under id `i` really comes from tab `i` is
-the hypothesis `OwnId i`: in a deployment, a check a server makes before it submits, outside
-these proofs.
+the hypothesis `OwnId i`. In a deployment that is the server's check of the tab's secret
+(`LeanUI.Sync.Room`; `LeanUI.Proofs.SyncRoom` proves that a request without the secret of id `i`
+leaves the entries under id `i` alone), together with the secret staying secret, which no proof
+covers.
+
+`Machine.run_inv` is the induction every app's rule needs: a property that holds at `init` and
+that every step keeps holds after every list of entries.
 
 **Assumed by the model, not proved.** These are about the system around the proved functions:
 
@@ -81,51 +90,59 @@ variable {σ μ : Type}
 theorem Machine.run_append (M : Machine σ μ) (s : σ) (as bs : List (Nat × μ)) :
     M.run s (as ++ bs) = M.run (M.run s as) bs := by simp [Machine.run, List.foldl_append]
 
+/-- **The induction an app's rule needs.** A property that holds of `init` and that every step
+keeps, whoever the sender and whatever the message, holds after every list of entries. -/
+theorem Machine.run_inv (M : Machine σ μ) (P : σ → Prop) (h0 : P M.init)
+    (hstep : ∀ who m s, P s → P (M.step who m s)) (es : List (Nat × μ)) : P (M.run M.init es) := by
+  suffices ∀ s, P s → P (M.run s es) from this _ h0
+  induction es with
+  | nil => intro s h; exact h
+  | cons e rest ih => intro s h; exact ih _ (hstep e.1 e.2 s h)
+
 /-! ## Logs -/
 
 /-- The messages of a log, without their senders. -/
-def msgs (l : List (Op μ)) : List μ := l.map (·.msg)
+def msgs (l : List (Nat × μ)) : List μ := l.map (·.2)
 
-theorem entries_append (a b : List (Op μ)) : entries (a ++ b) = entries a ++ entries b := by
-  simp [entries]
+theorem ownEntries_append (i : Nat) (a b : List (Nat × μ)) :
+    ownEntries i (a ++ b) = ownEntries i a ++ ownEntries i b := by
+  simp [ownEntries, List.filter_append]
 
-theorem ownOps_append (i : Nat) (a b : List (Op μ)) : ownOps i (a ++ b) = ownOps i a ++ ownOps i b := by
-  simp [ownOps, List.filter_append]
+theorem countOwn_append (i : Nat) (a b : List (Nat × μ)) : countOwn i (a ++ b) = countOwn i a + countOwn i b := by
+  simp [countOwn, ownEntries_append]
 
-theorem countOwn_append (i : Nat) (a b : List (Op μ)) : countOwn i (a ++ b) = countOwn i a + countOwn i b := by
-  simp [countOwn, ownOps_append]
+theorem ownEntries_singleton_self (i : Nat) (m : μ) : ownEntries i [(i, m)] = [(i, m)] := by
+  simp [ownEntries]
 
-theorem ownOps_singleton_self (i k : Nat) (m : μ) : ownOps i [(⟨i, k, m⟩ : Op μ)] = [⟨i, k, m⟩] := by
-  simp [ownOps]
+theorem ownEntries_singleton_of_ne {i : Nat} {e : Nat × μ} (h : e.1 ≠ i) : ownEntries i [e] = [] := by
+  simp [ownEntries, h]
 
-theorem ownOps_singleton_of_ne {i : Nat} {op : Op μ} (h : op.client ≠ i) : ownOps i [op] = [] := by
-  simp [ownOps, h]
-
-theorem countOwn_take_le (i : Nat) (l : List (Op μ)) (n : Nat) : countOwn i (l.take n) ≤ countOwn i l := by
+theorem countOwn_take_le (i : Nat) (l : List (Nat × μ)) (n : Nat) : countOwn i (l.take n) ≤ countOwn i l := by
   have := countOwn_append i (l.take n) (l.drop n)
   rw [List.take_append_drop] at this
   omega
 
-theorem ownOps_take_prefix (i : Nat) (l : List (Op μ)) (n : Nat) :
-    ownOps i (l.take n) = (ownOps i l).take (countOwn i (l.take n)) := by
-  have h : ownOps i (l.take n) <+: ownOps i l := (List.take_prefix n l).filter _
+theorem ownEntries_take_prefix (i : Nat) (l : List (Nat × μ)) (n : Nat) :
+    ownEntries i (l.take n) = (ownEntries i l).take (countOwn i (l.take n)) := by
+  have h : ownEntries i (l.take n) <+: ownEntries i l := (List.take_prefix n l).filter _
   exact List.prefix_iff_eq_take.1 h
 
 /-! ## The sequencer -/
 
 /-- **An op touches only its own sender's entries.** An op submitted under one id, whatever its
 sequence number and message, leaves every other id's entries as they were. -/
-theorem Server.submit_ownOps_of_ne (sv : Server μ) (op : Op μ) (i : Nat) (h : op.client ≠ i) :
-    ownOps i (sv.submit op).log = ownOps i sv.log := by
+theorem Server.submit_ownEntries_of_ne (sv : Server μ) (op : Op μ) (i : Nat) (h : op.client ≠ i) :
+    ownEntries i (sv.submit op).log = ownEntries i sv.log := by
   unfold Server.submit
   split
-  · show ownOps i (sv.log ++ [op]) = _
-    rw [ownOps_append, ownOps_singleton_of_ne h, List.append_nil]
+  · show ownEntries i (sv.log ++ [(op.client, op.msg)]) = _
+    rw [ownEntries_append, ownEntries_singleton_of_ne (e := (op.client, op.msg)) h, List.append_nil]
   · rfl
 
-/-- The log only grows: a submission appends its op or changes nothing. -/
+/-- The log only grows: a submission appends its message, with its sender's id, or changes
+nothing. -/
 theorem Server.submit_log (sv : Server μ) (op : Op μ) :
-    (sv.submit op).log = sv.log ∨ (sv.submit op).log = sv.log ++ [op] := by
+    (sv.submit op).log = sv.log ∨ (sv.submit op).log = sv.log ++ [(op.client, op.msg)] := by
   unfold Server.submit
   split
   · exact .inr rfl
@@ -134,32 +151,32 @@ theorem Server.submit_log (sv : Server μ) (op : Op μ) :
 /-! ## One client against a log -/
 
 /-- What ties a client to a log whatever anyone submits: it has replayed a prefix of it. -/
-structure Client.Follows (M : Machine σ μ) (log : List (Op μ)) (c : Client σ μ) : Prop where
+structure Client.Follows (M : Machine σ μ) (log : List (Nat × μ)) (c : Client σ μ) : Prop where
   seen_le : c.seen ≤ log.length
-  confirmed : c.confirmed = M.run M.init (entries (log.take c.seen))
+  confirmed : c.confirmed = M.run M.init (log.take c.seen)
 
 /-- What ties a client to a log and to what its user did, as long as the entries under its id are
 its own. `sent` is a ghost: everything this client's user ever did, in order. -/
-structure Client.Inv (M : Machine σ μ) (log : List (Op μ)) (sent : List μ) (c : Client σ μ) : Prop
+structure Client.Inv (M : Machine σ μ) (log : List (Nat × μ)) (sent : List μ) (c : Client σ μ) : Prop
     extends Client.Follows M log c where
   acked : c.acked = countOwn c.id (log.take c.seen)
   pending : c.pending = sent.drop c.acked
 
-theorem Client.receive_id (M : Machine σ μ) (c : Client σ μ) (start : Nat) (ops : List (Op μ)) :
-    (c.receive M start ops).id = c.id := by
+theorem Client.receive_id (M : Machine σ μ) (c : Client σ μ) (start : Nat) (es : List (Nat × μ)) :
+    (c.receive M start es).id = c.id := by
   unfold Client.receive; split <;> rfl
 
 /-- A reply from exactly where the client is. -/
-theorem Client.receive_seen (M : Machine σ μ) (c : Client σ μ) (ops : List (Op μ)) :
-    c.receive M c.seen ops =
-      { c with confirmed := M.run c.confirmed (entries ops), seen := c.seen + ops.length,
-               acked := c.acked + countOwn c.id ops, pending := c.pending.drop (countOwn c.id ops) } := by
+theorem Client.receive_seen (M : Machine σ μ) (c : Client σ μ) (es : List (Nat × μ)) :
+    c.receive M c.seen es =
+      { c with confirmed := M.run c.confirmed es, seen := c.seen + es.length,
+               acked := c.acked + countOwn c.id es, pending := c.pending.drop (countOwn c.id es) } := by
   simp [Client.receive]
 
 /-- **Any slice is a slice from where the client is.** Whatever slice of the log a reply carries
 (stale, overlapping, leaving a gap), receiving it is receiving the next `k` entries of the log
 for some `k`: none, if it leaves a gap or brings nothing new. -/
-theorem Client.receive_slice (M : Machine σ μ) (log : List (Op μ)) (c : Client σ μ) (start n : Nat) :
+theorem Client.receive_slice (M : Machine σ μ) (log : List (Nat × μ)) (c : Client σ μ) (start n : Nat) :
     ∃ k, c.receive M start ((log.drop start).take n) = c.receive M c.seen ((log.drop c.seen).take k) := by
   by_cases hle : start ≤ c.seen
   · refine ⟨n - (c.seen - start), ?_⟩
@@ -169,7 +186,7 @@ theorem Client.receive_slice (M : Machine σ μ) (log : List (Op μ)) (c : Clien
       congr 2; omega
     simp [Client.receive, hle, hfresh]
   · refine ⟨0, ?_⟩
-    simp [Client.receive, hle, entries, countOwn, ownOps]
+    simp [Client.receive, hle, countOwn, ownEntries]
 
 theorem take_add_slice {α : Type} (log : List α) (s k : Nat) :
     log.take (s + ((log.drop s).take k).length) = log.take s ++ (log.drop s).take k := by
@@ -177,7 +194,7 @@ theorem take_add_slice {α : Type} (log : List α) (s k : Nat) :
 
 /-- **Receive follows the log, for every slice.** Whatever slice of the log a reply carries and
 whatever the client already has, its confirmed state stays the replay of a prefix of the log. -/
-theorem Client.follows_receive (M : Machine σ μ) (log : List (Op μ)) (c : Client σ μ)
+theorem Client.follows_receive (M : Machine σ μ) (log : List (Nat × μ)) (c : Client σ μ)
     (h : c.Follows M log) (start n : Nat) : (c.receive M start ((log.drop start).take n)).Follows M log := by
   obtain ⟨k, hk⟩ := Client.receive_slice M log c start n
   rw [hk, Client.receive_seen]
@@ -185,13 +202,13 @@ theorem Client.follows_receive (M : Machine σ μ) (log : List (Op μ)) (c : Cli
   · show c.seen + ((log.drop c.seen).take k).length ≤ log.length
     have := h.seen_le
     simp only [List.length_take, List.length_drop]; omega
-  · show M.run c.confirmed (entries ((log.drop c.seen).take k)) =
-      M.run M.init (entries (log.take (c.seen + ((log.drop c.seen).take k).length)))
-    rw [take_add_slice, entries_append, Machine.run_append, h.confirmed]
+  · show M.run c.confirmed ((log.drop c.seen).take k) =
+      M.run M.init (log.take (c.seen + ((log.drop c.seen).take k).length))
+    rw [take_add_slice, Machine.run_append, h.confirmed]
 
 /-- **Receive is safe for every slice.** The client also keeps count of its own entries, and its
 pending messages stay what its user did and the log has not confirmed. -/
-theorem Client.inv_receive (M : Machine σ μ) (log : List (Op μ)) (sent : List μ) (c : Client σ μ)
+theorem Client.inv_receive (M : Machine σ μ) (log : List (Nat × μ)) (sent : List μ) (c : Client σ μ)
     (h : c.Inv M log sent) (start n : Nat) : (c.receive M start ((log.drop start).take n)).Inv M log sent := by
   have hf := Client.follows_receive M log c h.toFollows start n
   obtain ⟨k, hk⟩ := Client.receive_slice M log c start n
@@ -205,7 +222,7 @@ theorem Client.inv_receive (M : Machine σ μ) (log : List (Op μ)) (sent : List
       sent.drop (c.acked + countOwn c.id ((log.drop c.seen).take k))
     rw [h.pending, List.drop_drop]
 
-theorem Client.inv_act (M : Machine σ μ) (log : List (Op μ)) (sent : List μ) (c : Client σ μ)
+theorem Client.inv_act (M : Machine σ μ) (log : List (Nat × μ)) (sent : List μ) (c : Client σ μ)
     (h : c.Inv M log sent) (hs : c.acked ≤ sent.length) (m : μ) :
     (c.act m).Inv M log (sent ++ [m]) := by
   refine ⟨⟨h.seen_le, h.confirmed⟩, h.acked, ?_⟩
@@ -213,13 +230,13 @@ theorem Client.inv_act (M : Machine σ μ) (log : List (Op μ)) (sent : List μ)
   rw [List.drop_append_of_le_length hs, h.pending]
 
 /-- The log may grow behind a client's back. -/
-theorem Client.follows_log_append (M : Machine σ μ) (log extra : List (Op μ)) (c : Client σ μ)
+theorem Client.follows_log_append (M : Machine σ μ) (log extra : List (Nat × μ)) (c : Client σ μ)
     (h : c.Follows M log) : c.Follows M (log ++ extra) := by
   have hle := h.seen_le
   refine ⟨by simp; omega, ?_⟩
   rw [List.take_append_of_le_length hle]; exact h.confirmed
 
-theorem Client.inv_log_append (M : Machine σ μ) (log extra : List (Op μ)) (sent : List μ) (c : Client σ μ)
+theorem Client.inv_log_append (M : Machine σ μ) (log extra : List (Nat × μ)) (sent : List μ) (c : Client σ μ)
     (h : c.Inv M log sent) : c.Inv M (log ++ extra) sent := by
   refine ⟨Client.follows_log_append M log extra c h.toFollows, ?_, h.pending⟩
   rw [List.take_append_of_le_length h.seen_le]; exact h.acked
@@ -237,8 +254,8 @@ theorem Client.inv_submit (M : Machine σ μ) (sv : Server μ) (op : Op μ) (sen
   · exact h
   · exact Client.inv_log_append M _ _ _ _ h
 
-theorem Client.view_eq_run (M : Machine σ μ) (log : List (Op μ)) (c : Client σ μ) (h : c.Follows M log) :
-    c.view M = M.run M.init (entries (log.take c.seen) ++ c.pending.map fun m => (c.id, m)) := by
+theorem Client.view_eq_run (M : Machine σ μ) (log : List (Nat × μ)) (c : Client σ μ) (h : c.Follows M log) :
+    c.view M = M.run M.init (log.take c.seen ++ c.pending.map fun m => (c.id, m)) := by
   simp [Client.view, h.confirmed, Machine.run_append]
 
 /-! ## The whole system under any schedule -/
@@ -252,7 +269,9 @@ theorem upd_ne {α : Type} (f : Nat → α) {i j : Nat} (h : j ≠ i) (a : α) :
 structure Sys (σ μ : Type) where
   server : Server μ := {}
   clients : Nat → Client σ μ
-  /-- Ghost: everything user `i` ever did, in order. No function of the system reads it. -/
+  /-- Ghost: everything user `i` ever did, in order. Only `Ev.deliver` reads it, to name the op
+  that is delivered. `Sys.Own.outbox_genuine` shows that this is an op client `i` holds, as long
+  as id `i` is client `i`'s alone. -/
   sent : Nat → List μ := fun _ => []
 
 /-- An empty log; nobody has received or done anything. -/
@@ -262,8 +281,11 @@ def Sys.init (M : Machine σ μ) : Sys σ μ := { clients := fun i => Client.new
 inductive Ev (μ : Type) where
   /-- User `i` does `m`: it shows on `i`'s screen at once. -/
   | act (i : Nat) (m : μ)
-  /-- The network hands the sequencer the `k`-th op client `i` produced (if there is one): any
-  op, any number of times, in any order. Never delivering it is a schedule too. -/
+  /-- The network hands the sequencer the op with id `i`, sequence number `k` and the `k`-th
+  message user `i` did (if there is one): any such op, any number of times, in any order. Never
+  delivering it is a schedule too. With `OwnId i`, these are the ops client `i` has to send
+  (`Sys.Own.outbox_genuine`); in a schedule that also injects ops under id `i`, the event still
+  delivers this op, which client `i` may then hold under another number. -/
   | deliver (i k : Nat)
   /-- Client `i` receives entries `start, …, start + n - 1` of the log. A reply computed from an
   earlier log is such a slice of the current one (`stale_slice`). -/
@@ -306,7 +328,7 @@ theorem OwnId.append {i : Nat} {as bs : List (Ev μ)} (ha : OwnId i as) (hb : Ow
   · exact hb e h
 
 /-- A reply computed from an earlier, shorter log is a slice of the current log. -/
-theorem stale_slice (log : List (Op μ)) (len start n : Nat) :
+theorem stale_slice (log : List (Nat × μ)) (len start n : Nat) :
     ((log.take len).drop start).take n = (log.drop start).take (min n (len - start)) := by
   rw [List.drop_take, List.take_take]
 
@@ -326,9 +348,7 @@ structure Sys.Inv (M : Machine σ μ) (s : Sys σ μ) : Prop where
 /-- What a schedule keeps true for id `i` as long as the id is client `i`'s alone (`OwnId`). -/
 structure Sys.Own (M : Machine σ μ) (s : Sys σ μ) (i : Nat) : Prop where
   /-- The entries under id `i` are client `i`'s first messages, in the order it sent them. -/
-  ownMsgs : msgs (ownOps i s.server.log) = (s.sent i).take (countOwn i s.server.log)
-  /-- … numbered `0, 1, 2, …` without gap or repetition. -/
-  ownSeqs : (ownOps i s.server.log).map (·.seq) = List.range (countOwn i s.server.log)
+  ownMsgs : msgs (ownEntries i s.server.log) = (s.sent i).take (countOwn i s.server.log)
   le : countOwn i s.server.log ≤ (s.sent i).length
   client : (s.clients i).Inv M s.server.log (s.sent i)
 
@@ -336,7 +356,7 @@ theorem Sys.inv_init (M : Machine σ μ) : (Sys.init M).Inv M :=
   ⟨fun _ => ⟨Nat.zero_le _, rfl⟩, fun _ => rfl⟩
 
 theorem Sys.own_init (M : Machine σ μ) (i : Nat) : (Sys.init M).Own M i :=
-  ⟨rfl, rfl, Nat.zero_le _, ⟨⟨Nat.zero_le _, rfl⟩, rfl, rfl⟩⟩
+  ⟨rfl, Nat.zero_le _, ⟨⟨Nat.zero_le _, rfl⟩, rfl, rfl⟩⟩
 
 /-- A submission, whoever makes it, leaves every client following the log. -/
 theorem Sys.inv_submit (M : Machine σ μ) (s : Sys σ μ) (h : s.Inv M) (op : Op μ) :
@@ -346,18 +366,16 @@ theorem Sys.inv_submit (M : Machine σ μ) (s : Sys σ μ) (h : s.Inv M) (op : O
 /-- A submission under another id changes nothing of what holds for id `i`. -/
 theorem Sys.own_submit_other (M : Machine σ μ) (s : Sys σ μ) (i : Nat) (ho : s.Own M i) (op : Op μ)
     (hne : op.client ≠ i) : ({ s with server := s.server.submit op } : Sys σ μ).Own M i := by
-  have e := Server.submit_ownOps_of_ne s.server op i hne
+  have e := Server.submit_ownEntries_of_ne s.server op i hne
   have ec : countOwn i (s.server.submit op).log = countOwn i s.server.log := by simp only [countOwn, e]
-  refine ⟨?_, ?_, ?_, Client.inv_submit M _ op _ _ ho.client⟩
-  · show msgs (ownOps i (s.server.submit op).log) = (s.sent i).take (countOwn i (s.server.submit op).log)
+  refine ⟨?_, ?_, Client.inv_submit M _ op _ _ ho.client⟩
+  · show msgs (ownEntries i (s.server.submit op).log) = (s.sent i).take (countOwn i (s.server.submit op).log)
     rw [e, ec]; exact ho.ownMsgs
-  · show (ownOps i (s.server.submit op).log).map (·.seq) = List.range (countOwn i (s.server.submit op).log)
-    rw [e, ec]; exact ho.ownSeqs
   · show countOwn i (s.server.submit op).log ≤ (s.sent i).length
     rw [ec]; exact ho.le
 
-/-- The sequencer is handed the `k`-th op client `i` produced: appended or not, the entries under
-id `i` stay client `i`'s first messages, in order. -/
+/-- The sequencer is handed the op with id `i`, sequence number `k` and the `k`-th message user
+`i` did: appended or not, the entries under id `i` stay client `i`'s first messages, in order. -/
 theorem Sys.own_submit_own (M : Machine σ μ) (s : Sys σ μ) (i k : Nat) (m : μ) (ho : s.Own M i)
     (hm : (s.sent i)[k]? = some m) : ({ s with server := s.server.submit ⟨i, k, m⟩ } : Sys σ μ).Own M i := by
   simp only [Server.submit]
@@ -365,20 +383,17 @@ theorem Sys.own_submit_own (M : Machine σ μ) (s : Sys σ μ) (i k : Nat) (m : 
   · next hk =>
     have hk' : k = countOwn i s.server.log := hk
     have hlt : k < (s.sent i).length := (List.getElem?_eq_some_iff.1 hm).1
-    have h1 : ownOps i [(⟨i, k, m⟩ : Op μ)] = [⟨i, k, m⟩] := ownOps_singleton_self i k m
-    have h2 : countOwn i [(⟨i, k, m⟩ : Op μ)] = 1 := by simp [countOwn, h1]
-    refine ⟨?_, ?_, ?_, Client.inv_log_append M _ _ _ _ ho.client⟩
-    · show msgs (ownOps i (s.server.log ++ [⟨i, k, m⟩])) = (s.sent i).take (countOwn i (s.server.log ++ [⟨i, k, m⟩]))
-      rw [countOwn_append, ownOps_append, h1, h2, ← hk', List.take_add_one, hm]
+    have h1 : ownEntries i [(i, m)] = [(i, m)] := ownEntries_singleton_self i m
+    have h2 : countOwn i [(i, m)] = 1 := by simp [countOwn, h1]
+    refine ⟨?_, ?_, Client.inv_log_append M _ _ _ _ ho.client⟩
+    · show msgs (ownEntries i (s.server.log ++ [(i, m)])) = (s.sent i).take (countOwn i (s.server.log ++ [(i, m)]))
+      rw [countOwn_append, ownEntries_append, h1, h2, ← hk', List.take_add_one, hm]
       simp only [msgs, List.map_append, List.map_cons, List.map_nil, Option.toList_some]
       have := ho.ownMsgs
       rw [← hk'] at this
       simp only [msgs] at this
       rw [this]
-    · show (ownOps i (s.server.log ++ [⟨i, k, m⟩])).map (·.seq) = List.range (countOwn i (s.server.log ++ [⟨i, k, m⟩]))
-      rw [countOwn_append, ownOps_append, h1, h2, List.range_succ, List.map_append, ho.ownSeqs, ← hk']
-      rfl
-    · show countOwn i (s.server.log ++ [⟨i, k, m⟩]) ≤ (s.sent i).length
+    · show countOwn i (s.server.log ++ [(i, m)]) ≤ (s.sent i).length
       rw [countOwn_append, h2, ← hk']; omega
   · exact ho
 
@@ -419,8 +434,8 @@ theorem Sys.own_step (M : Machine σ μ) (s : Sys σ μ) (h : s.Inv M) (i : Nat)
   | act j m =>
     by_cases hj : i = j
     · subst hj
-      refine ⟨?_, ho.ownSeqs, ?_, ?_⟩
-      · show msgs (ownOps i s.server.log) = (upd s.sent i (s.sent i ++ [m]) i).take (countOwn i s.server.log)
+      refine ⟨?_, ?_, ?_⟩
+      · show msgs (ownEntries i s.server.log) = (upd s.sent i (s.sent i ++ [m]) i).take (countOwn i s.server.log)
         rw [upd_same, List.take_append_of_le_length ho.le]; exact ho.ownMsgs
       · show countOwn i s.server.log ≤ (upd s.sent i (s.sent i ++ [m]) i).length
         rw [upd_same]; have := ho.le; simp; omega
@@ -429,8 +444,8 @@ theorem Sys.own_step (M : Machine σ μ) (s : Sys σ μ) (h : s.Inv M) (i : Nat)
         refine Client.inv_act M _ _ _ ho.client ?_ m
         rw [ho.client.acked, h.id i]
         exact Nat.le_trans (countOwn_take_le _ _ _) ho.le
-    · refine ⟨?_, ho.ownSeqs, ?_, ?_⟩
-      · show msgs (ownOps i s.server.log) = (upd s.sent j (s.sent j ++ [m]) i).take (countOwn i s.server.log)
+    · refine ⟨?_, ?_, ?_⟩
+      · show msgs (ownEntries i s.server.log) = (upd s.sent j (s.sent j ++ [m]) i).take (countOwn i s.server.log)
         rw [upd_ne _ hj]; exact ho.ownMsgs
       · show countOwn i s.server.log ≤ (upd s.sent j (s.sent j ++ [m]) i).length
         rw [upd_ne _ hj]; exact ho.le
@@ -445,7 +460,7 @@ theorem Sys.own_step (M : Machine σ μ) (s : Sys σ μ) (h : s.Inv M) (i : Nat)
       · exact Sys.own_submit_other M s i ho _ hj
     · exact ho
   | reply j start n =>
-    refine ⟨ho.ownMsgs, ho.ownSeqs, ho.le, ?_⟩
+    refine ⟨ho.ownMsgs, ho.le, ?_⟩
     show (upd s.clients j ((s.clients j).receive M start (s.server.slice start n)) i).Inv M s.server.log (s.sent i)
     by_cases hj : i = j
     · subst hj; rw [upd_same]; exact Client.inv_receive M _ _ _ ho.client start n
@@ -484,7 +499,7 @@ with sender `i`. No assumption on who submitted what. -/
 theorem Sys.screen_eq_run (M : Machine σ μ) (evs : List (Ev μ)) (i : Nat) :
     let s := Sys.run M (Sys.init M) evs
     (s.clients i).view M =
-      M.run M.init (entries (s.server.log.take (s.clients i).seen) ++ (s.clients i).pending.map fun m => (i, m)) := by
+      M.run M.init (s.server.log.take (s.clients i).seen ++ (s.clients i).pending.map fun m => (i, m)) := by
   intro s
   have h := Sys.inv_run M evs
   have := Client.view_eq_run M _ _ (h.follows i)
@@ -500,24 +515,24 @@ theorem Sys.screen_inv (M : Machine σ μ) (P : σ → Prop) (hP : ∀ es, P (M.
   simp only at this
   rw [this]; exact hP _
 
-/-- **The log holds each client's messages once and in order.** After any schedule in which id
-`i` is client `i`'s alone, the entries under id `i` carry the first messages user `i` did, in the
-order they were done, and are numbered `0, 1, 2, …`: none twice, none out of order, none that `i`
-did not send. -/
-theorem Sys.log_exactly_once (M : Machine σ μ) (evs : List (Ev μ)) (i : Nat) (h : OwnId i evs) :
+/-- **The log holds the first messages of each client, each once and in order.** After any
+schedule in which id `i` is client `i`'s alone, the messages of the entries under id `i` are the
+first messages user `i` did, in the order they were done: none twice, none out of order, none
+that `i` did not send. How many of them there are is not part of this: a message that was never
+delivered is not in the log. -/
+theorem Sys.log_once_in_order (M : Machine σ μ) (evs : List (Ev μ)) (i : Nat) (h : OwnId i evs) :
     let s := Sys.run M (Sys.init M) evs
-    msgs (ownOps i s.server.log) = (s.sent i).take (countOwn i s.server.log) ∧
-    (ownOps i s.server.log).map (·.seq) = List.range (countOwn i s.server.log) :=
-  ⟨(Sys.own_run M evs i h).ownMsgs, (Sys.own_run M evs i h).ownSeqs⟩
+    msgs (ownEntries i s.server.log) = (s.sent i).take (countOwn i s.server.log) :=
+  (Sys.own_run M evs i h).ownMsgs
 
 theorem Sys.Own.nothing_lost {M : Machine σ μ} {s : Sys σ μ} {i : Nat} (h : s.Inv M) (ho : s.Own M i) :
-    msgs (ownOps i (s.server.log.take (s.clients i).seen)) ++ (s.clients i).pending = s.sent i := by
+    msgs (ownEntries i (s.server.log.take (s.clients i).seen)) ++ (s.clients i).pending = s.sent i := by
   have hc := ho.client
   have hid := h.id i
   have hacked : (s.clients i).acked = countOwn i (s.server.log.take (s.clients i).seen) := by
     rw [hc.acked, hid]
-  rw [ownOps_take_prefix, ← hacked, hc.pending]
-  have h1 : msgs ((ownOps i s.server.log).take (s.clients i).acked) = (msgs (ownOps i s.server.log)).take (s.clients i).acked := by
+  rw [ownEntries_take_prefix, ← hacked, hc.pending]
+  have h1 : msgs ((ownEntries i s.server.log).take (s.clients i).acked) = (msgs (ownEntries i s.server.log)).take (s.clients i).acked := by
     simp [msgs, List.map_take]
   have hle : (s.clients i).acked ≤ countOwn i s.server.log := by
     rw [hacked]; exact countOwn_take_le _ _ _
@@ -529,12 +544,12 @@ theorem Sys.Own.nothing_lost {M : Machine σ μ} {s : Sys σ μ} {i : Nat} (h : 
 reaches the log is not part of this.) -/
 theorem Sys.nothing_lost (M : Machine σ μ) (evs : List (Ev μ)) (i : Nat) (h : OwnId i evs) :
     let s := Sys.run M (Sys.init M) evs
-    msgs (ownOps i (s.server.log.take (s.clients i).seen)) ++ (s.clients i).pending = s.sent i :=
+    msgs (ownEntries i (s.server.log.take (s.clients i).seen)) ++ (s.clients i).pending = s.sent i :=
   (Sys.own_run M evs i h).nothing_lost (Sys.inv_run M evs)
 
 theorem Sys.Inv.caught_up {M : Machine σ μ} {s : Sys σ μ} (h : s.Inv M) (i : Nat)
     (hseen : (s.clients i).seen = s.server.log.length) (hpend : (s.clients i).pending = []) :
-    (s.clients i).view M = M.run M.init (entries s.server.log) := by
+    (s.clients i).view M = M.run M.init s.server.log := by
   simp [Client.view, hpend, (h.follows i).confirmed, hseen]
 
 /-- **Agreement, when caught up with nothing pending.** After any schedule, two clients that have
@@ -544,7 +559,7 @@ theorem Sys.agree (M : Machine σ μ) (evs : List (Ev μ)) (i j : Nat) :
     let s := Sys.run M (Sys.init M) evs
     (s.clients i).seen = s.server.log.length → (s.clients i).pending = [] →
     (s.clients j).seen = s.server.log.length → (s.clients j).pending = [] →
-    (s.clients i).view M = (s.clients j).view M ∧ (s.clients i).view M = M.run M.init (entries s.server.log) := by
+    (s.clients i).view M = (s.clients j).view M ∧ (s.clients i).view M = M.run M.init s.server.log := by
   intro s hi pi hj pj
   have h := Sys.inv_run M evs
   exact ⟨(h.caught_up i hi pi).trans (h.caught_up j hj pj).symm, h.caught_up i hi pi⟩
@@ -569,7 +584,7 @@ theorem Sys.Own.outbox_genuine {M : Machine σ μ} {s : Sys σ μ} {i : Nat} (h 
 theorem Sys.step_deliver_next (M : Machine σ μ) (s : Sys σ μ) (i : Nat) (m : μ)
     (hm : (s.sent i)[countOwn i s.server.log]? = some m) :
     s.step M (.deliver i (countOwn i s.server.log)) =
-      { s with server := { log := s.server.log ++ [⟨i, countOwn i s.server.log, m⟩] } } := by
+      { s with server := { log := s.server.log ++ [(i, m)] } } := by
   simp [Sys.step, hm, Server.submit]
 
 /-- Client `i`'s outstanding ops can all be delivered, by deliveries alone: afterwards the log
@@ -603,7 +618,7 @@ theorem Sys.flush_one (M : Machine σ μ) (i : Nat) :
     have hcount : ∀ j, countOwn j s.server.log ≤ countOwn j s1.server.log := by
       intro j; rw [hstep]; show _ ≤ countOwn j (s.server.log ++ _); rw [countOwn_append]; omega
     have hcounti : countOwn i s1.server.log = countOwn i s.server.log + 1 := by
-      rw [hstep]; show countOwn i (s.server.log ++ _) = _; rw [countOwn_append]; simp [countOwn, ownOps]
+      rw [hstep]; show countOwn i (s.server.log ++ _) = _; rw [countOwn_append]; simp [countOwn, ownEntries]
     obtain ⟨evs, hown, hs, hc, hfull, hmono⟩ := ih s1 h1 ho1 (by rw [hsent, hcounti]; omega)
     refine ⟨.deliver i (countOwn i s.server.log) :: evs, ?_, ?_, ?_, ?_, ?_⟩
     · intro j e he
@@ -704,9 +719,9 @@ theorem Sys.can_converge (M : Machine σ μ) (evs₀ : List (Ev μ)) (ids : List
       ∀ i ∈ ids,
         ((Sys.run M (Sys.init M) (evs₀ ++ evs)).clients i).pending = [] ∧
         ((Sys.run M (Sys.init M) (evs₀ ++ evs)).clients i).seen = (Sys.run M (Sys.init M) (evs₀ ++ evs)).server.log.length ∧
-        msgs (ownOps i (Sys.run M (Sys.init M) (evs₀ ++ evs)).server.log) = (Sys.run M (Sys.init M) evs₀).sent i ∧
+        msgs (ownEntries i (Sys.run M (Sys.init M) (evs₀ ++ evs)).server.log) = (Sys.run M (Sys.init M) evs₀).sent i ∧
         ((Sys.run M (Sys.init M) (evs₀ ++ evs)).clients i).view M =
-          M.run M.init (entries (Sys.run M (Sys.init M) (evs₀ ++ evs)).server.log) := by
+          M.run M.init (Sys.run M (Sys.init M) (evs₀ ++ evs)).server.log := by
   have h0 := Sys.inv_run M evs₀
   have ho0 : ∀ i ∈ ids, (Sys.run M (Sys.init M) evs₀).Own M i := fun i hi => Sys.own_run M evs₀ i (hown i hi)
   generalize hs0 : Sys.run M (Sys.init M) evs₀ = s0 at h0 ho0
@@ -765,13 +780,6 @@ theorem Sys.wire_screen_inv (M : Machine σ μ) (C : Codec μ) (P : σ → Prop)
     P (((Sys.run (M.wire C) (Sys.init (M.wire C)) evs).clients i).view (M.wire C)) :=
   Sys.screen_inv (M.wire C) P (wire_inv M C P hP) evs i
 
-/-- With a codec that round-trips on `m`, the string a tab logs for `m` does what `m` does,
-whoever sent it. (Agreement does not need this: every tab applies the same string. It is about
-what the sender meant.) -/
-theorem wire_step_enc (M : Machine σ μ) (C : Codec μ) (m : μ) (h : C.dec (C.enc m) = some m)
-    (who : Nat) (s : σ) : (M.wire C).step who (C.enc m) s = M.step who m s := by
-  simp [Machine.wire, h]
-
 /-! ## Axiom audit (checked on every build) -/
 
 /-- info: 'LeanUI.Sync.Sys.inv_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -780,8 +788,8 @@ theorem wire_step_enc (M : Machine σ μ) (C : Codec μ) (m : μ) (h : C.dec (C.
 #guard_msgs in #print axioms Sys.screen_eq_run
 /-- info: 'LeanUI.Sync.Sys.screen_inv' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Sys.screen_inv
-/-- info: 'LeanUI.Sync.Sys.log_exactly_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Sys.log_exactly_once
+/-- info: 'LeanUI.Sync.Sys.log_once_in_order' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Sys.log_once_in_order
 /-- info: 'LeanUI.Sync.Sys.nothing_lost' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Sys.nothing_lost
 /-- info: 'LeanUI.Sync.Sys.agree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -792,11 +800,19 @@ theorem wire_step_enc (M : Machine σ μ) (C : Codec μ) (m : μ) (h : C.dec (C.
 #guard_msgs in #print axioms Sys.own_run
 /-- info: 'LeanUI.Sync.Sys.Own.outbox_genuine' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms Sys.Own.outbox_genuine
-/-- info: 'LeanUI.Sync.Server.submit_ownOps_of_ne' depends on axioms: [propext] -/
-#guard_msgs in #print axioms Server.submit_ownOps_of_ne
+/-- info: 'LeanUI.Sync.Server.submit_ownEntries_of_ne' depends on axioms: [propext] -/
+#guard_msgs in #print axioms Server.submit_ownEntries_of_ne
+/-- info: 'LeanUI.Sync.wire_run' depends on axioms: [propext] -/
+#guard_msgs in #print axioms wire_run
 /-- info: 'LeanUI.Sync.wire_inv' depends on axioms: [propext] -/
 #guard_msgs in #print axioms wire_inv
 /-- info: 'LeanUI.Sync.Sys.wire_screen_inv' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Sys.wire_screen_inv
+/-- info: 'LeanUI.Sync.stale_slice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stale_slice
+/-- info: 'LeanUI.Sync.Sys.step_stale_reply' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Sys.step_stale_reply
+/-- info: 'LeanUI.Sync.Machine.run_inv' does not depend on any axioms -/
+#guard_msgs in #print axioms Machine.run_inv
 
 end LeanUI.Sync

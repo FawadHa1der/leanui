@@ -9,7 +9,9 @@ it, ids nobody else uses. This module assumes none of that. It is about the real
 shared app (`Shared.program`: the wrapper's glue and its use of the text format included), and
 about every list of that program's messages. Such a message is a UI event, a timer tick, or an
 HTTP response of any status and any body, so "every list of messages" covers a server that lies,
-a broken transport and replies meant for another tab.
+a broken transport and replies meant for another tab. Nor is any part of the wrapper assumed to
+work: what it does with the secret, the idle stop and its two transports is part of the program
+these theorems are about.
 
 * `Shared.shown_is_run`: for any shared app, any flags and every list of the program's messages,
   the shared state the program shows is the machine run from `init` over some list of (sender,
@@ -28,7 +30,8 @@ Trusted here: that the runtime runs a program as `Shared.after` does, `init` onc
 `update` on one message at a time, and shows `view` of the model it has. That is `LeanUI.App`,
 which no proof covers; `tests/Sync.lean` checks it on one short run in the DOM model.
 
-No `sorry`, standard axioms only; the `#guard_msgs` blocks at the end keep it so.
+No `sorry`, standard axioms only: the `#guard_msgs` blocks at the end check that on every
+`lake build` for the three theorems named above, and so for everything their proofs use.
 -/
 @[expose] public section
 namespace LeanUI.Sync
@@ -50,11 +53,11 @@ theorem Client.IsReplay.act {wire : Machine σ String} {c : Client σ String} (h
 /-- **Whatever a reply contains**, entries no sequencer logged and a wrong `start` included, the
 confirmed state stays a run from `init`: `receive` only ever runs the machine over entries. -/
 theorem Client.IsReplay.receive {wire : Machine σ String} {c : Client σ String} (h : c.IsReplay wire)
-    (start : Nat) (ops : List (Op String)) : (c.receive wire start ops).IsReplay wire := by
+    (start : Nat) (entries : List (Nat × String)) : (c.receive wire start entries).IsReplay wire := by
   obtain ⟨es, hes⟩ := h
   unfold Client.receive
   split
-  · exact ⟨es ++ entries (ops.drop (c.seen - start)), by simp only [hes, Machine.run_append]⟩
+  · exact ⟨es ++ entries.drop (c.seen - start), by simp only [hes, Machine.run_append]⟩
   · exact ⟨es, hes⟩
 
 /-- So what the client shows is a run from `init` too: its pending messages are more entries. -/
@@ -76,16 +79,15 @@ theorem poll_client (m : Model σ L) : (poll (ι := ι) m).1.client = m.client :
 theorem kick_client (m : Model σ L) : (kick (ι := ι) m).1.client = m.client := by
   simp [kick, poll_client, request_client]
 
-theorem foldl_act_isReplay {wire : Machine σ String} {α : Type} (f : α → String) (xs : List α)
-    (c : Client σ String) (h : c.IsReplay wire) : (xs.foldl (fun c x => c.act (f x)) c).IsReplay wire := by
+theorem foldl_act_isReplay {wire : Machine σ String} (xs : List String) (c : Client σ String)
+    (h : c.IsReplay wire) : (xs.foldl Client.act c).IsReplay wire := by
   induction xs generalizing c with
   | nil => exact h
   | cons x xs ih => exact ih _ (h.act _)
 
 /-- A response of any status and any body keeps the client a replay. -/
 theorem onReply_isReplay (wire : Machine σ String) (r : Response) (m : Model σ L)
-    (again : Model σ L → Model σ L × Cmd (Msg ι)) (hagain : ∀ m', (again m').1.client = m'.client)
-    (h : m.client.IsReplay wire) : (onReply wire r m again).1.client.IsReplay wire := by
+    (h : m.client.IsReplay wire) : (onReply wire r m).1.client.IsReplay wire := by
   unfold onReply
   split
   · exact h
@@ -95,21 +97,14 @@ theorem onReply_isReplay (wire : Machine σ String) (r : Response) (m : Model σ
       · exact h
       · split
         · exact h
-        · dsimp only
-          split
-          · exact h.receive _ _
-          · rw [hagain]; exact h.receive _ _
+        · exact h.receive _ _
 
 /-- **One step of the real program keeps the client a replay**, whatever the message: a UI
 event, a tick, or a response with any status and any body. -/
 theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model σ L)
     (h : m.client.IsReplay app.wire) : (app.step x m).1.client.IsReplay app.wire := by
   cases x with
-  | ui u =>
-    simp only [Shared.step]
-    split
-    · exact h
-    · rw [request_client]; exact foldl_act_isReplay _ _ _ h
+  | ui u => simp only [Shared.step]; rw [kick_client]; exact foldl_act_isReplay _ _ h
   | tick => simp only [Shared.step]; rw [kick_client]; exact h
   | online b => simp only [Shared.step]; rw [kick_client]; exact h
   | joined r =>
@@ -120,11 +115,17 @@ theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model �
       · rw [kick_client]; exact Client.isReplay_new _ _
       · exact h
   | synced r =>
-    refine onReply_isReplay app.wire r _ _ (fun m' => ?_) h
+    simp only [Shared.step]
+    have h' := onReply_isReplay app.wire r { m with busy := false } h
     split
-    · rfl
-    · exact request_client m'
-  | polled r => exact onReply_isReplay app.wire r _ _ poll_client h
+    · rw [request_client]; exact h'
+    · exact h'
+  | polled r =>
+    simp only [Shared.step]
+    have h' := onReply_isReplay app.wire r { m with polling := false } h
+    split
+    · rw [poll_client]; exact h'
+    · exact h'
 
 /-! ## Every list of the program's messages -/
 
@@ -170,5 +171,7 @@ theorem Shared.shown_inv (app : Shared σ μ L ι) (P : σ → Prop)
 #guard_msgs in #print axioms Shared.shown_is_run
 /-- info: 'LeanUI.Sync.Shared.shown_inv' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Shared.shown_inv
+/-- info: 'LeanUI.Sync.Shared.view_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Shared.view_eq
 
 end LeanUI.Sync

@@ -3,30 +3,69 @@ public import LeanUI.Sync
 /-!
 # Shared state by replay: the text format of the round trips
 
-A tab talks to the sequencer in two requests. Both sides use this module, so there is one place
-that knows the format.
+A tab talks to the sequencer with two kinds of request. Both sides use this module, so there is
+one place that knows the format.
 
-* `join`: the reply is `<id> <epoch>` (`Join`): the tab's id, and the epoch of the log.
-* `sync`: one request does both directions, "my pending messages; the log from where I am".
-  The request body (`Request`) is `<client> <start> <firstSeq> <epoch>` and then one pending
-  message per line; the message on line `k` is the op with sequence number `firstSeq + k`.
-  The reply body (`Reply`) is `<epoch> <start>` and then one line `<client> <seq> <message>` per
-  log entry, from index `start`.
+A body is **rows** separated by line breaks; a row is **fields** separated by single spaces; a
+field is a decimal number or an escaped message. `escape` writes a backslash as `\\`, a line
+break as `\n` and a space as `\s`, so a field holds neither a space nor a line break whatever the
+message is, and a message with a line break stays one message.
 
-`epoch` names one life of the log. A sequencer that lost its log answers under a new epoch and
-refuses requests made for the old one, so a tab of the old log cannot put ops into the new one.
+* `join`: the reply is one row, `<id> <secret> <epoch>` (`Join`): the tab's id, the secret that
+  goes with it, and the epoch of the log.
+* `sync`, and `wait` (the same request, which the server may hold while it has nothing to
+  return): one request does both directions, "my pending messages; the log from where I am".
+  The request (`Request`) is the row `<epoch> <id> <secret> <start> <firstSeq>` and then one row
+  per pending message it carries; the message in row `k` is the tab's op number `firstSeq + k`.
+  The reply (`Reply`) is the row `<epoch> <start>` and then one row `<sender> <message>` per log
+  entry, from index `start`.
 
-Nothing in this module is proved; `tests/Sync.lean` exercises it. What a wrong decoder could
-break is delivery and agreement between tabs. It could not make a tab show a state that breaks an
-app's rule: `LeanUI.Proofs.SyncApp` holds for every reply body.
+`epoch` names one life of the log. A sequencer that lost its log, or started it over, answers
+under another epoch and refuses requests made for the old one, so a tab of the old log cannot put
+messages into the new one.
 
-**Limits of this format.** A message is an opaque string *without line breaks*: a message that
-contained one would be read back as two entries, so a codec used with this format must not
-produce line breaks. Numbers are read with `String.toNat?`, which is lenient: `07` and `1_0` are
-numbers too.
+**Proved** (`LeanUI.Proofs.SyncProto`): decoding what was encoded gives it back, for every join
+reply, every request and every reply, whatever text the messages hold (`decodeJoin_encodeJoin`,
+`decodeRequest_encodeRequest`, `decodeReply_encodeReply`); and a request built from a tab
+(`request`) carries a prefix of that tab's `Client.outbox`.
+
+**Not proved**: anything about a body that no encoder wrote. The decoders refuse what they
+cannot read whole; numbers are read with `String.toNat?`, which also takes `07` and `1_0`. What a
+tab does with a reply that a sequencer did not write is the business of `LeanUI.Proofs.SyncApp`:
+it cannot make the tab show a state that breaks an app's rule, and it can break everything else
+(delivery, agreement between tabs, and that nothing a user did is lost or doubled). Also not
+proved: that the bytes of a body arrive unchanged, which is HTTP's and the browser's part.
 -/
 @[expose] public section
 namespace LeanUI.Sync.Proto
+
+/-! ## Fields and rows -/
+
+/-- One character of a message as it is written into a field. -/
+def escapeChar (c : Char) : List Char :=
+  if c = '\\' then ['\\', '\\'] else if c = '\n' then ['\\', 'n'] else if c = ' ' then ['\\', 's'] else [c]
+
+/-- A message as a field: no space and no line break in it. -/
+def escape (s : String) : String := String.ofList (s.toList.flatMap escapeChar)
+
+/-- Reading a field one character at a time: the message so far (reversed), and whether the last
+character was a backslash that opens an escape. -/
+def unescapeStep (st : List Char × Bool) (c : Char) : List Char × Bool :=
+  if st.2 then ((if c = 'n' then '\n' else if c = 's' then ' ' else c) :: st.1, false)
+  else if c = '\\' then (st.1, true)
+  else (c :: st.1, false)
+
+/-- The message a field holds. Total: a backslash before any other character stands for that
+character, and one at the very end is dropped. -/
+def unescape (s : String) : String := String.ofList (s.toList.foldl unescapeStep ([], false)).1.reverse
+
+/-- Rows of fields as text. -/
+def encodeRows (rows : List (List String)) : String :=
+  "\n".intercalate (rows.map fun row => " ".intercalate row)
+
+/-- Text as rows of fields: split at every line break, then at every space. -/
+def decodeRows (s : String) : List (List String) :=
+  ((s.split '\n').toList.map (·.copy)).map fun row => (row.split ' ').toList.map (·.copy)
 
 /-! ## Join -/
 
@@ -34,99 +73,113 @@ namespace LeanUI.Sync.Proto
 structure Join where
   /-- The tab's id. -/
   id : Nat
+  /-- The secret every later request of this tab must carry. -/
+  secret : Nat
   /-- The epoch of the log the tab joined. -/
   epoch : Nat
+  deriving BEq
 
-def encodeJoin (j : Join) : String := s!"{j.id} {j.epoch}"
+def encodeJoin (j : Join) : String := encodeRows [[toString j.id, toString j.secret, toString j.epoch]]
 
 def decodeJoin (body : String) : Option Join :=
-  match body.splitOn " " with
-  | [i, e] => do
+  match decodeRows body with
+  | [[i, s, e]] => do
     let id ← i.toNat?
+    let secret ← s.toNat?
     let epoch ← e.toNat?
-    some { id, epoch }
+    some { id, secret, epoch }
   | _ => none
 
 /-! ## Sync: the request -/
 
-/-- How many bytes of pending messages one request carries at most (more only when its first
-message alone is longer). -/
-def maxRequestBytes : Nat := 32000
+/-- How many messages one request carries at most. -/
+def maxMsgs : Nat := 200
 
-/-- The longest prefix of `ms` that fits in `budget` bytes (one more per message, for its line
-break). It collects into `acc`: a recursion as deep as the prefix is long would exhaust the stack
-of a browser tab on a long queue of short messages. -/
-def within (budget : Nat) (ms : List String) (acc : Array String := #[]) : List String :=
-  match ms with
-  | [] => acc.toList
-  | m :: rest =>
-    if m.utf8ByteSize + 1 ≤ budget then within (budget - (m.utf8ByteSize + 1)) rest (acc.push m) else acc.toList
+/-- How many bytes of messages (as UTF-8, before escaping) one request carries at most. No
+message a tab queues may be longer than this: it could never be sent. -/
+def maxMsgBytes : Nat := 1000
 
-/-- A request carries the oldest pending messages only: the first one always, then as many as fit
-with it in `maxRequestBytes`. So a tab that was offline for long catches up over several round
-trips instead of sending one body the server refuses. A prefix, never a selection: the server
-numbers the messages from `firstSeq`. -/
-def encodeRequest {σ : Type} (epoch : Nat) (c : Client σ String) : String :=
-  let ms := match c.pending with
-    | [] => []
-    | m :: rest => m :: within (maxRequestBytes - (m.utf8ByteSize + 1)) rest
-  "\n".intercalate (s!"{c.id} {c.seen} {c.acked} {epoch}" :: ms)
-
-/-- A sync request as the sequencer reads it. -/
+/-- A sync request. -/
 structure Request where
-  client : Nat
+  epoch : Nat
+  /-- The tab's id and its secret. -/
+  id : Nat
+  secret : Nat
   /-- The tab has the first `start` log entries. -/
   start : Nat
-  epoch : Nat
-  /-- The pending messages it carries, as ops under `client`. -/
-  ops : List (Op String)
+  /-- The sequence number of the first message it carries. -/
+  firstSeq : Nat
+  /-- Pending messages of the tab, oldest first. -/
+  msgs : List String
+  deriving BEq
 
+/-- The ops a request submits: its messages, numbered from `firstSeq`, all under its own id. -/
+def Request.ops (q : Request) : List (Op String) :=
+  q.msgs.zipIdx.map fun (m, k) => { client := q.id, seq := q.firstSeq + k, msg := m }
+
+/-- The longest prefix of `ms` with at most `n` messages and at most `budget` bytes. It collects
+into `acc`: a recursion as deep as the prefix is long could exhaust the stack of a browser tab. -/
+def fitting (n budget : Nat) (ms : List String) (acc : Array String := #[]) : List String :=
+  match n, ms with
+  | n + 1, m :: rest =>
+    if m.utf8ByteSize ≤ budget then fitting n (budget - m.utf8ByteSize) rest (acc.push m) else acc.toList
+  | _, _ => acc.toList
+
+/-- The request a tab makes: where it is, and its oldest pending messages, as many as fit in
+`maxMsgs` and `maxMsgBytes`. So a tab that was offline for long catches up over several round
+trips instead of sending one body the server refuses. A prefix, never a selection: the messages
+are numbered from `firstSeq`. -/
+def request {σ : Type} (epoch secret : Nat) (c : Client σ String) : Request :=
+  { epoch, id := c.id, secret, start := c.seen, firstSeq := c.acked, msgs := fitting maxMsgs maxMsgBytes c.pending }
+
+def encodeRequest (q : Request) : String :=
+  encodeRows ([toString q.epoch, toString q.id, toString q.secret, toString q.start, toString q.firstSeq]
+    :: q.msgs.map fun m => [escape m])
+
+/-- A row that holds one message. -/
+def decodeMsg : List String → Option String
+  | [m] => some (unescape m)
+  | _ => none
+
+/-- `none` if the head row is not five numbers or any other row is not one field: a request is
+read whole or not at all. -/
 def decodeRequest (body : String) : Option Request :=
-  match body.splitOn "\n" with
-  | head :: rest =>
-    match head.splitOn " " with
-    | [c, s, a, e] => do
-      let client ← c.toNat?
-      let start ← s.toNat?
-      let firstSeq ← a.toNat?
-      let epoch ← e.toNat?
-      some { client, start, epoch, ops := rest.zipIdx.map fun (m, k) => { client, seq := firstSeq + k, msg := m } }
-    | _ => none
-  | [] => none
+  match decodeRows body with
+  | [e, i, s, a, f] :: rows => do
+    let epoch ← e.toNat?
+    let id ← i.toNat?
+    let secret ← s.toNat?
+    let start ← a.toNat?
+    let firstSeq ← f.toNat?
+    let msgs ← rows.mapM decodeMsg
+    some { epoch, id, secret, start, firstSeq, msgs }
+  | _ => none
 
 /-! ## Sync: the reply -/
 
-def encodeOp (op : Op String) : String := s!"{op.client} {op.seq} {op.msg}"
-
-def decodeOp (line : String) : Option (Op String) :=
-  match line.splitOn " " with
-  | c :: s :: rest => do
-    let client ← c.toNat?
-    let seq ← s.toNat?
-    some { client, seq, msg := " ".intercalate rest }
-  | _ => none
-
-/-- Log entries from index `start`, under `epoch`. -/
-def encodeReply (epoch start : Nat) (ops : List (Op String)) : String :=
-  "\n".intercalate (s!"{epoch} {start}" :: ops.map encodeOp)
-
-/-- A sync reply as the tab reads it. -/
+/-- A sync reply: log entries from index `start`, under `epoch`. -/
 structure Reply where
   epoch : Nat
   start : Nat
-  ops : List (Op String)
+  entries : List (Nat × String)
+  deriving BEq
 
-/-- `none` if any line is malformed: a reply is applied whole or not at all. -/
+def encodeReply (r : Reply) : String :=
+  encodeRows ([toString r.epoch, toString r.start] :: r.entries.map fun e => [toString e.1, escape e.2])
+
+/-- A row that holds one log entry. -/
+def decodeEntry : List String → Option (Nat × String)
+  | [who, m] => who.toNat?.map fun who => (who, unescape m)
+  | _ => none
+
+/-- `none` if any row is malformed: a reply is applied whole or not at all. -/
 def decodeReply (body : String) : Option Reply :=
-  match body.splitOn "\n" with
-  | head :: rest =>
-    match head.splitOn " " with
-    | [e, s] => do
-      let epoch ← e.toNat?
-      let start ← s.toNat?
-      let ops ← rest.mapM decodeOp
-      some { epoch, start, ops }
-    | _ => none
-  | [] => none
+  match decodeRows body with
+  | [e, s] :: rows => do
+    let epoch ← e.toNat?
+    let start ← s.toNat?
+    let entries ← rows.mapM decodeEntry
+    some { epoch, start, entries }
+  | _ => none
 
 end LeanUI.Sync.Proto

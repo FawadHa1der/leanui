@@ -28,7 +28,7 @@ roots = ["LeanUI.Router", "LeanUI.Json"]
 # wrapper that makes a shared app a `Program`, and the sequencer a server runs.
 [[lean_lib]]
 name = "LeanUISync"
-roots = ["LeanUI.Sync", "LeanUI.Sync.Proto", "LeanUI.Sync.App", "LeanUI.Sync.Sequencer"]
+roots = ["LeanUI.Sync", "LeanUI.Sync.Proto", "LeanUI.Sync.App", "LeanUI.Sync.Sequencer", "LeanUI.Sync.Room"]
 
 # The native server (Std.Http): SSR, static files, server-driven sessions.
 [[lean_lib]]
@@ -38,7 +38,8 @@ roots = ["LeanUI.Server"]
 # Machine-checked properties.
 [[lean_lib]]
 name = "LeanUIProofs"
-roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Sync", "LeanUI.Proofs.SyncSequencer", "LeanUI.Proofs.SyncApp"]
+roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Sync", "LeanUI.Proofs.SyncSequencer", "LeanUI.Proofs.SyncProto",
+  "LeanUI.Proofs.SyncRoom", "LeanUI.Proofs.SyncApp"]
 
 [[lean_lib]]
 name = "LeanUITesting"

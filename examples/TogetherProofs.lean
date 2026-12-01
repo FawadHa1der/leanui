@@ -72,12 +72,8 @@ theorem step_ok (who : Nat) (m : Seats.Msg) (s : State) (h : Ok s) : Ok (step wh
       exact Nat.le_trans ((List.filter_sublist.filter _).length_le) (by simpa [taken] using h.2 j)
 
 /-- **Any list of (sender, message) entries, from the empty sheet.** -/
-theorem run_ok (es : List (Nat × Seats.Msg)) : Ok (machine.run machine.init es) := by
-  suffices ∀ s, Ok s → Ok (machine.run s es) from
-    this _ ⟨List.nodup_nil, fun _ => Nat.zero_le _⟩
-  induction es with
-  | nil => intro s h; exact h
-  | cons e rest ih => intro s h; exact ih _ (step_ok e.1 e.2 s h)
+theorem run_ok (es : List (Nat × Seats.Msg)) : Ok (machine.run machine.init es) :=
+  machine.run_inv Ok ⟨List.nodup_nil, fun _ => Nat.zero_le _⟩ step_ok es
 
 /-- Whatever strings are in the log, under whatever ids: strings that do not decode and strings
 no honest tab would send included. -/
