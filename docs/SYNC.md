@@ -559,12 +559,13 @@ flags` and the messages `msgs`: what the view is given to draw of shift `k`.
 | `missed_spec` | When `missed` names a shift: the visitor last asked for it, nothing of the tab is pending, its log is not lost, and its id holds no seat in that shift on the sheet. |
 | `take_missed` | About the step alone: take any sheet, apply one sender's take of a shift, then any entries of other senders. If the sender holds no seat in that shift afterwards, then the shift was full or the sender already held a seat when the take was applied, or one of the later entries is a clear. |
 
-What these cover: the values the view is given to draw, after every list of the program's
-messages (clicks, ticks, responses of any status and any body). Not the DOM: that a browser shows
-those values is what the browser test checks. `page_take` is about the tab's own sheet; the log
-may hold something else by the time the request reaches it. And `take_missed` is about the step:
-that a tab's request is in the log it has replayed once nothing of the tab is pending is
-`Sys.nothing_lost`, in the model with one honest log.
+What these cover: the values the view is given to draw. The four `page_` theorems are about them
+after every list of the program's messages (clicks, ticks, responses of any status and any body);
+`view_reads` and `missed_spec` hold for every sheet and every status. None is about the DOM:
+that a browser shows those values is what the browser test checks. `page_take` is about the
+tab's own sheet; the log may hold something else by the time the request reaches it. And
+`take_missed` is about the step: that a tab's request is in the log it has replayed once nothing
+of the tab is pending is `Sys.nothing_lost`, in the model with one honest log.
 
 **Tested in browsers** (`tests/browser/together.mjs`, run by `tests/browser/run-all.sh` in
 Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops). The
