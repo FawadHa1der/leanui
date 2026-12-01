@@ -220,6 +220,17 @@ def examples (m : Model) : Html Msg :=
         <a href="/roster/">Open the Roster demo</a>
       </p>
     </section>
+    <section class="example">
+      <h2>Together</h2>
+      <p>
+        A sign-up sheet that everybody who has the page open shares. The server only keeps one
+        ordered log of who did what; every tab replays it with the same Lean function. That no
+        shift shows more people than seats, and nobody in two seats, is proved for the sheet each
+        tab's program shows, whatever the server and the network do. The sheet lives in the
+        server's memory and starts empty when the server restarts.{" "}
+        <a href="/together/">Open the shared sheet</a>
+      </p>
+    </section>
   </main>
 
 /-- A non-negative number with `digits` decimals. -/
