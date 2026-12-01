@@ -119,7 +119,7 @@
       any status with any body. They are about the values the page's view is given to draw. That a
       browser draws those values is tested, not proved, and nothing here says what another tab
       shows.
-      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, sections 5 and 6</span>
     </p>
 
     <h3>Proved for a model with one honest log</h3>
@@ -163,14 +163,16 @@
     <h3>Tested</h3>
     <ul>
       <li>
-        In Chromium and Firefox, with tabs in separate browser contexts against this site's
-        server. Every time the test looks at a tab, the sheet it reads from the page is valid, the
-        tab's own seat is marked, and every button and sentence is as that sheet requires.
-        Whenever all tabs are online, have read the whole log and have nothing unconfirmed, they
-        show the same sheet: the log replayed by the same rules written a second time, in
-        JavaScript. A tab that joins at the end shows it too. When two tabs ask for the last seat
-        of a shift, one gets it and the other is told. A clear empties every tab's sheet. After a
-        restart of the server every tab says that its sheet is gone.
+        In Chromium and Firefox, with tabs in separate browser contexts against
+        <code>leanui-site</code>, the server of this site, on the machine that runs the tests.
+        Every time the test looks at a tab, it reads the sheet from the page: no shift has more
+        visitors than seats, nobody is in two seats, the tab's own seat is marked, and every
+        button and sentence is as that sheet and the tab's own clicks require. Whenever all tabs
+        are online, have read the whole log and have nothing unconfirmed, they show the same
+        sheet: the log replayed by the same rules written a second time, in JavaScript. A tab
+        that joins at the end shows it too. When two tabs ask for the last seat of a shift, one
+        gets it and the other is told. A clear empties every tab's sheet. After a restart of the
+        server every tab says that its sheet is gone.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
       </li>
       <li>
@@ -219,10 +221,12 @@
 
     <h3>What this page costs</h3>
     <p>
-      Every open tab asks the server once a second, whether anything changed or not. A tab stops
-      asking after three minutes without input, until its next input.
+      Every open tab asks the server once a second, whether anything changed or not, and at once
+      when its visitor changes something. A tab stops asking after three minutes without input,
+      until its next input.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
-      tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a></span>
+      tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a> and, with the page's clock run
+      forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
     </p>
   </section>
 </main>

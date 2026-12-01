@@ -39,7 +39,7 @@ def program : Program Int Msg where
 | **Shared state** (`LeanUI.Sync`, [docs/SYNC.md](docs/SYNC.md)) | several visitors share one state by replaying one ordered log with the same step function, with no merge logic: the tab's side as an ordinary `Program` that polls once a second, the server's side as pure functions and a route, a text format, explicit limits; in the server's memory only, no login |
 | **Proofs** ([docs/PROOFS.md](docs/PROOFS.md)) | the keyed reconciliation planner is machine-checked correct and optimal (fewest moves); TodoMVC's model keeps its list keys unique under every message; the Roster app never shows an answer its proved checker did not accept; a shared app's rule, proved for every list of messages, holds for the shared state its program hands to its view, whatever the server and the network do |
 | **Testing** (`LeanUI.Testing`) | a pure DOM model that applies command buffers exactly as the browser does, property tests and fuzzing against a reference model, a strict protocol checker, SSR parser checks, browser suites in Chromium and Firefox |
-| **Examples** | a counter, [TodoMVC](examples/TodoMVC.lean) (the full spec, proved invariants), [the LeanUI site](examples/Site.lean) (routed pages, components, fetch, SVG; server-rendered), [a photo editor](examples/Editor.lean) (layers, filters, painting, PNG; every pixel in Lean), [Roster](roster/README.md) (an untrusted solver whose answers a proved checker decides, rosters notarized by Lean's kernel and verified again in the browser), the js-framework-benchmark app, an effects lab, a pixels lab, [the guide's notes app](docs/GUIDE.md) |
+| **Examples** | a counter, [TodoMVC](examples/TodoMVC.lean) (the full spec, proved invariants), [the LeanUI site](examples/Site.lean) (routed pages, components, fetch, SVG; server-rendered), [a photo editor](examples/Editor.lean) (layers, filters, painting, PNG; every pixel in Lean), [Roster](roster/README.md) (an untrusted solver whose answers a proved checker decides, rosters notarized by Lean's kernel and verified again in the browser), [a shared sign-up sheet](examples/Together.lean) (one log on the server, replayed in every tab; on the site at `/together/`, [docs/SYNC.md](docs/SYNC.md) section 6), the js-framework-benchmark app, an effects lab, a pixels lab, [the guide's notes app](docs/GUIDE.md) |
 
 ## How it works
 
@@ -246,7 +246,8 @@ tests/browser/run-all.sh --build          # every browser suite in Chromium and 
                                           # apply-semantics, server, effects, bench-smoke, pixels, editor, video, depth,
                                           # race (vanilla, wasm64 and lean-vir must agree, and
                                           # Lean's interpreter on QED64 where qed64/build.sh built it),
-                                          # roster and its verify page (with leanui-roster's notary)
+                                          # roster and its verify page (with leanui-roster's notary),
+                                          # together (the shared sheet: tabs against leanui-site)
 node tests/browser/bench.mjs              # the benchmark (Chromium traces); selfbench.mjs for release browsers,
                                           # apply-bench.mjs for the JS runtime alone
 ```

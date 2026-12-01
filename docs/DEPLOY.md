@@ -43,11 +43,13 @@ this job downloads it into `dist/iris` before step 6.
    points the tests at it; see `tests/browser/playwright.mjs`), then `tests/browser/run-all.sh`
    runs every suite in Chromium and Firefox: todomvc, site, counter, keyed-dom, fuzz, templates,
    apply-semantics, server, effects, bench-smoke, pixels, editor, video, depth, race (with the
-   QED64 lane, on a cross-origin isolated server), and the Roster demo's (the app against
-   `leanui-roster`, which notarizes, and the receipt it makes on the verify page).
+   QED64 lane, on a cross-origin isolated server), the Roster demo's (the app against
+   `leanui-roster`, which notarizes, and the receipt it makes on the verify page), and the shared
+   sheet's (`together`: tabs in separate browser contexts against a `leanui-site` that the test
+   starts, restarts once and stops; `docs/SYNC.md`, section 6).
 6. **Container**: `deploy/cloudflare/stage.sh` stages the site server and its files (`dist/site`,
    `dist/editor`, `dist/race`, `dist/roster` with the Roster demo's one receipt, notarized then,
-   and `dist/iris`, what the verified-threads page loads),
+   `dist/iris`, what the verified-threads page loads, and `dist/together`, the shared sheet's app),
    and writes brotli (quality 11) and gzip siblings of every `.wasm`, `.js`, `.mjs`, `.irpkg`,
    `.ndjson` and `.json` file. The exception is the QED64 lane's `dist/race/qed64-rt` (`qed64/build.sh`): its
    `apps.<h>.snap.gz` is the snapshot itself, not a sibling, and `lean.wasm` keeps the brotli 9
@@ -58,7 +60,9 @@ this job downloads it into `dist/iris` before step 6.
    `lean.wasm` (immutable) and the receipt brotli-encoded to a client that accepts it; the Roster
    demo's app and verify page are tested in Chromium against it, and so is the verified-threads
    page (`iris/test/page.mjs`, short runs), after its HTML, its `COOP`/`COEP` headers and a
-   brotli-encoded translated module. On `main` the staged files are
+   brotli-encoded translated module. The shared sheet's page and its wasm must answer, a
+   `POST /together/join` must answer three numbers (an id, a secret, an epoch), and a
+   `POST /together/sync` made from them must be answered `200`. On `main` the staged files are
    uploaded for the deploy job.
 
 `tests/browser/run-all.sh` is also the local entry point (`--build` builds the apps first). On a
@@ -86,6 +90,24 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   is cross-origin isolated like `/race/`, because its lanes share one `SharedArrayBuffer`.
   And the Roster demo, `/roster/` (`dist/roster`: the app and its verify page, with one receipt
   made when the site was staged; no notary, which needs Lean 4.35; `roster/README.md`).
+  And the shared sheet, `/together/` (`dist/together`, a client-side wasm app), whose two
+  requests, `POST /together/join` and `POST /together/sync`, this server answers itself.
+- **The shared sheet** (`docs/SYNC.md`, section 6) is the one page whose state lives in the
+  container. Its log is in the memory of the `leanui-site` process: it is gone when the container
+  sleeps (see "Sleep") and with every deploy (see "Updates"), and a tab that was open then says
+  that its sheet is gone and asks for a reload. Every open tab sends one request a second,
+  whether anything changed or not, and stops after three minutes without input, until its next
+  input. Each of them is also a request to the Worker and to the Durable Object. The container
+  library renews the sleep timer with every request it forwards (`containerFetch` of
+  `@cloudflare/containers` 0.3.7, by reading), so the container stays awake while a tab is
+  asking: it can sleep 15 minutes after the last request, which is about 18 minutes after the
+  last input in the last open tab. What a request costs the server, and how many asking tabs a
+  quarter of a core carries at that cost, is in `docs/SYNC.md`, section 4: measured on another
+  machine, not in the container and not behind the Worker. The Worker needs no change for these
+  requests: it hands every request to the container as it is, method and body included
+  (`src/worker.js`: `new Request(request, …)` keeps both, and `containerFetch` passes that
+  request on). That was read, not run: the first deploy with this page is its first test behind
+  the Worker.
 - **Compression**: the server sends the precompressed `.br`/`.gz` siblings to clients that
   accept them (`Content-Encoding`, `Vary: Accept-Encoding`). Brotli at quality 11 is smaller than
   compression on the fly: the site's wasm is 194 KB. The container's response does not reach the
@@ -119,13 +141,15 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   fetches nothing (the files are immutable). Neither the Worker (no edge cache for
   `/race/qed64-rt/`) nor `Static` (no streaming) takes that load off the container yet.
 - **One instance** (`max_instances: 1`, one Durable Object name): a server-driven session lives in
-  that process's memory, so every request must reach the same process. The site's traffic fits
+  that process's memory, and so does the shared sheet's log, so every request must reach the same
+  process. The site's traffic fits
   one `basic` instance (1/4 vCPU, 1 GiB). The more sessions are live at once, the more memory it
   takes; `docs/SERVER.md` lists the session caps.
 - **Sleep**: the container stops after 15 idle minutes (`sleepAfter`), and the next request
   starts it again, which takes a few seconds. Live sessions end with it. A page whose session is
   gone gets `410` and reloads once (`docs/SERVER.md`), and pages running in wasm are not
-  affected. On `SIGTERM` the server closes its sessions and exits.
+  affected, except the shared sheet: its log ends with the process too. On `SIGTERM` the server
+  closes its sessions and exits.
 - **Updates**: `wrangler deploy` builds the image locally, uploads the Worker, then pushes the
   image and rolls the container out (stop with `SIGTERM`, start on the new image). A failed image
   build changes nothing; a failed push leaves the new Worker version live on the old image. Right
@@ -170,7 +194,7 @@ lake build leanui-site leanui-roster && tools/build-app.sh SiteApp site && tools
   tools/build-app.sh VideoApp editor/video && tools/build-app.sh LifeApp life &&
   tools/build-app.sh BenchApp bench && vir/build.sh && qed64/build.sh && bench/race/build.sh &&
   tools/build-app.sh RosterApp roster && roster/verify/build.sh && iris/build.sh --no-native --no-wasm &&
-  deploy/cloudflare/stage.sh
+  tools/build-app.sh TogetherApp together && deploy/cloudflare/stage.sh
 ```
 
 `qed64/build.sh` (the race's optional QED64 lane, `qed64/README.md`) downloads about 260 MB the

@@ -318,7 +318,8 @@ try {
   await setOnline(A, true); await setOnline(C, true);
   sheet = await checkpoint("A and C asked for the last seat of a shift", tabs);
   const winner = [A, C].find((t) => t.id === sheet[0][0]), loser = winner === A ? C : A;
-  check("exactly one of them holds it", sheet[0].length === 1 && winner !== undefined && sheet.flat().length === 2, sheet);
+  if (!winner) throw new Error(`neither A nor C holds the seat both asked for: ${JSON.stringify(sheet)}`);
+  check("exactly one of them holds it", sheet[0].length === 1 && sheet.flat().length === 2, sheet);
   const [won, lost] = [await see(winner, "holds the last seat"), await see(loser, "did not get the last seat")];
   check("the other one is told that its request left it without the seat, and the one who holds it is not",
     lost.missed === missedSentence(0) && won.missed === null, [lost.missed, won.missed]);
@@ -443,8 +444,8 @@ try {
     const source = fs.readFileSync(file, "utf8");
     return !names.every((name) => new RegExp(file.endsWith(".lean") ? `\\b(theorem|def)\\s+([\\w.]+\\.)?${name.split(".").at(-1)}\\b` : `\\b${name}\\b`).test(source));
   });
-  const unbacked = await A.page.$$eval("#known li, #known p.backed", (items) => items.filter((e) => !e.querySelector("a")).map((e) => e.textContent.trim().slice(0, 60)));
-  check("the page's panel: every link leads to a file of the repository that has the names quoted, and every item has a link", cited.length > 10 && stale.length === 0 && unbacked.length === 0, { stale, unbacked });
+  const unbacked = await A.page.$$eval("#known li, #known p", (items) => items.filter((e) => !e.querySelector("a")).map((e) => e.textContent.trim().slice(0, 60)));
+  check("the page's panel: every link leads to a file of the repository that has the names quoted, and every paragraph and item has a link", cited.length > 10 && stale.length === 0 && unbacked.length === 0, { stale, unbacked });
   check("the page links back to the site and to its source", await A.page.evaluate((repo) =>
     document.querySelector("a.brand")?.getAttribute("href") === "/" && !!document.querySelector(`nav a[href="${repo}examples/Together.lean"]`), REPO));
 
