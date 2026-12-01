@@ -29,6 +29,9 @@ what the gate lets in).
   within `maxLog`, the log afterwards is the model's log after `Server.submit` of the request's
   ops in order, and the answer is the model's slice from the request's `start`, of at most
   `maxReply` entries. Epoch and ids are unchanged.
+* `Room.accept_more`: the reply says `more` exactly when the room's log, after the request's
+  own messages were appended, is longer than the reply's `start` plus the number of entries the
+  reply carries. (What a tab does with that is the wrapper's, and tested.)
 
 So for as long as an epoch lasts, a room's log grows only by `Server.submit` and its answers are
 slices of that log, which is what the model of `LeanUI.Proofs.Sync` assumes of its sequencer.
@@ -217,13 +220,15 @@ theorem accept_cases (lim : Limits) (st : Room) (q : Proto.Request) :
 /-- **An admitted request does what the model sequencer does.** For a room with the invariant
 and a request whose ops leave the log within `maxLog`: the log afterwards is the model's log
 after `Server.submit` of the request's ops, in order; epoch and ids are unchanged; and the answer
-is the model's slice from the request's `start`, of at most `maxReply` entries. -/
+is the model's slice from the request's `start`, of at most `maxReply` entries, with `more` set
+when that log is longer than `start + maxReply`. -/
 theorem accept_eq_model (lim : Limits) (st : Room) (h : st.Inv lim) (q : Proto.Request)
     (hfit : (q.ops.foldl Server.submit st.model).log.length ≤ lim.maxLog) :
     (st.accept lim q).1.model = q.ops.foldl Server.submit st.model ∧
     (st.accept lim q).1.epoch = st.epoch ∧ (st.accept lim q).1.secrets = st.secrets ∧
     (st.accept lim q).2 =
-      .entries ⟨st.epoch, q.start, (q.ops.foldl Server.submit st.model).slice q.start lim.maxReply⟩ := by
+      .entries ⟨st.epoch, q.start, q.start + lim.maxReply < (q.ops.foldl Server.submit st.model).log.length,
+        (q.ops.foldl Server.submit st.model).slice q.start lim.maxReply⟩ := by
   have hr := Sequencer.refines_submits q.ops h.refines
   have hsl := Sequencer.refines_slice hr q.start lim.maxReply
   have hlen : (q.ops.foldl Sequencer.submit st.seq).log.size = (q.ops.foldl Server.submit st.model).log.length := by
@@ -233,7 +238,24 @@ theorem accept_eq_model (lim : Limits) (st : Room) (h : st.Inv lim) (q : Proto.R
   have hn : ¬ lim.maxLog < (q.ops.foldl Sequencer.submit st.seq).log.size := by omega
   unfold accept
   simp only [hn, ↓reduceIte]
-  exact ⟨hmodel, trivial, trivial, by rw [hsl]⟩
+  exact ⟨hmodel, trivial, trivial, by rw [hsl, hlen]⟩
+
+/-- **What `more` says.** The reply to an accepted request says `more` exactly when the room's
+log, after the request's own messages were appended, is longer than the reply's `start` plus the
+number of entries the reply carries: the log goes on beyond the reply's last entry. For every
+state and every request. -/
+theorem accept_more (lim : Limits) (st : Room) (q : Proto.Request) (rep : Proto.Reply)
+    (h : (st.accept lim q).2 = .entries rep) :
+    rep.more = true ↔ rep.start + rep.entries.length < (st.accept lim q).1.seq.log.size := by
+  unfold accept at h ⊢
+  simp only at h ⊢
+  split at h
+  · cases h
+  · next hn =>
+    simp only [Answer.entries.injEq] at h
+    subst h
+    simp only [hn, ↓reduceIte, Sequencer.slice, Array.length_toList, Array.size_extract, decide_eq_true_eq]
+    omega
 
 /-- **At the log's limit the room starts over.** A request whose ops would make the log longer
 than `maxLog` submits nothing: the room starts over, and the request is told its epoch is gone. -/
@@ -526,6 +548,8 @@ theorem entries_le (lim : Limits) (st : Room) (r : Req) (rep : Proto.Reply)
 #guard_msgs in #print axioms admit_tooLarge
 /-- info: 'LeanUI.Sync.Room.accept_eq_model' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms accept_eq_model
+/-- info: 'LeanUI.Sync.Room.accept_more' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms accept_more
 /-- info: 'LeanUI.Sync.Room.accept_log_full' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms accept_log_full
 /-- info: 'LeanUI.Sync.Room.join_fresh' depends on axioms: [propext, Classical.choice, Quot.sound] -/

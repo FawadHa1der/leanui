@@ -200,7 +200,7 @@ an escaped message. Escaping writes a backslash as `\\`, a line break as `\n` an
 | Request | Body | Reply (200) |
 |---|---|---|
 | `POST join` | empty | one row: `<id> <secret> <epoch>` |
-| `POST sync` | `<epoch> <id> <secret> <start> <firstSeq>`, then one row per pending message it carries | `<epoch> <start>`, then one row `<sender> <message>` per log entry from index `start` |
+| `POST sync` | `<epoch> <id> <secret> <start> <firstSeq>`, then one row per pending message it carries | `<epoch> <start> <more>`, then one row `<sender> <message>` per log entry from index `start` |
 
 One request does both directions: "my pending messages; the log from where I am". `start` is the
 number of log entries the tab has. The message in row `k` is the tab's own message number
@@ -209,13 +209,22 @@ sender, so a request may be sent again, arrive twice or arrive out of order. A t
 of its pending messages: at most 200 messages and 1,000 bytes of them (as UTF-8, before escaping)
 per request.
 
+The reply's first row ends with `more`: `1` if the room's log goes on beyond the last entry of
+the reply (the room cut the reply at `maxReply` entries), `0` if the reply reaches the end of the
+log. The room takes it from the log after it appended the request's own messages. It is what
+tells a tab whether to ask again at once (section 4).
+
 ```
 POST /together/sync                      200
-7731 3 2914...8801 40 5                  7731 40
+7731 3 2914...8801 40 5                  7731 40 0
 t\s0                                     1 l
 l                                        3 t\s0
                                          3 l
 ```
+
+Here tab 3 has 40 entries and sends two messages; the reply brings another tab's entry and its
+own two, and the log ends there. Had the log gone on beyond the reply, its first row would be
+`7731 40 1`.
 
 Other answers: `409` the request's epoch is over (the tab shows `lost`); `403` an id this epoch
 did not give out, or not its secret; `400` not a request (or not UTF-8); `413` too large. Every
@@ -225,7 +234,8 @@ request that is not a `POST`.
 
 The decoders refuse a body they cannot read whole. They are lenient in what counts as a number
 (`String.toNat?` also reads `07` and `1_0`), and a backslash before any other character stands
-for that character.
+for that character. `more` is read to the letter: a reply whose first row has two fields, or any
+other text in the third, is not a reply, and a tab counts it as a failed request.
 
 ## 3. The room
 
@@ -255,7 +265,7 @@ happens at each is crude.
 | `maxBytes`: bytes of a request body | 2,400 | refused with `413`; nothing changes |
 | `maxMsgs`: messages in a request | 200 | refused with `413`; nothing changes |
 | `maxMsgBytes`: bytes of a request's messages together (as UTF-8, before escaping) | 1,000 | refused with `413`; nothing changes. So no log entry is longer than this |
-| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start`; the tab gets the next ones with its next request, which it sends at once |
+| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start` and says that the log goes on (`more`); the tab gets the next ones with its next request, which it sends at once |
 | `maxIds`: ids given out in an epoch | 1,000 | the next `join` starts the room over, and is its first id |
 | `maxLog`: log entries in an epoch | 10,000 | a request that would make the log longer appends nothing, starts the room over and gets `409` |
 
@@ -267,11 +277,9 @@ wire. The defaults of `maxMsgs` and `maxMsgBytes` are what a tab sends at most
 request can have (about 2,300 bytes; tested, not proved).
 
 A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
-an older sheet until it has all of it. In Chromium on localhost a new tab had a full log of
-10,000 entries 0.32 to 0.36 s after its page began to load when the entries had 3 bytes, and
-after 2.1 to 2.2 s when they had 1,000 bytes (10 MB in all); it had joined after 0.14 to 0.18 s,
-and made 21 `sync` round trips, the last of which brought nothing (three interleaved rounds of
-each; CI machine, to be re-measured on the reference Mac).
+an older sheet until it has all of it: a reply that was cut at 500 entries says that the log
+goes on, and the tab asks again at once; after the reply that says the log ends it asks no more
+until its next tick. A full log of 10,000 entries is 20 such round trips.
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -293,10 +301,11 @@ body of up to about 2,300 bytes), or the tab's own requests are refused.
 `Shared.program` owns the `Client`, the requests and one timer.
 
 **The tab polls.** Once it has joined, a tab sends one `sync` request at every tick of its timer
-(`pollMs`: one second), one at once when its user sends a shared message, and one at once after
-a reply that brought it log entries it did not have. It waits for one request at a time: what
-its user does while a request is in flight goes with the next one. A reply may be late or stale:
-the tab uses only the entries past what it has, and ignores a reply that would leave a gap.
+(`pollMs`: one second) and one at once when its user sends a shared message. After a reply it
+asks again at once only while it is behind or has more to send ("No request in a loop", below).
+It waits for one request at a time: what its user does while a request is in flight goes with
+the next one. A reply may be late or stale: the tab uses only the entries past what it has, and
+ignores a reply that would leave a gap.
 
 So a change shows in another tab at that tab's next tick, up to a second later. Measured in
 Chromium against the native server on localhost, with all tabs in one browser context (one
@@ -312,19 +321,10 @@ Whether that was the case for this click was not recorded. Nine tabs of one prof
 after another, each loaded in 23 to 42 ms and had joined after 113 to 163 ms.
 
 **What polling costs a server.** One request a second from every tab that is not paused, whether
-anything changed or not, and one more after each reply that brought the tab something new.
-Measured with three tabs of one profile (CI machine, to be re-measured on the reference Mac):
-while nobody clicked, each tab sent 30 requests in 30 s (three rounds). While the user of one tab
-clicked every two seconds, for 60 s, that tab sent 120 requests and each of the other two 90
-(three rounds, the same counts): one per tick, one with each click, and one after each of the 30
-replies that brought the tab a click. Every one of those last requests found nothing new. With a
-click every second, the clicking tab sent 90 requests in 30 s and the others 59 each; with ten
-clicks a second, 630 and 60 (two rounds each, the same counts). So a tab that only listens asked
-at most twice a second, and a click cost its own tab two requests. That holds while entries
-arrive more slowly than a tab's round trips. When they arrive faster, a listening tab asks back
-to back, as a tab that is behind does: while a script appended about 420 entries a second, one
-per request, each of three listening tabs sent 18 to 70 requests a second (four runs of 12 s, on
-a machine that other work was using).
+anything changed or not, and one for each shared message a user sends. A tab that only listens
+asks once a second however fast the log grows, unless more than a full reply of entries (500)
+arrived since its last request; a tab makes more requests than that only while it is behind by
+more than a reply, or has a queue longer than one request carries.
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
@@ -334,26 +334,37 @@ to be re-measured on the reference Mac). With 200 such clients it spent 3.2 to 3
 server spends to answer any request: a `GET` of a line of text or of a static file took 2.7 to
 2.9 ms, and the room's own step on such a request about 0.007 ms. For a small server, at these
 figures: a quarter of a core, which is what the site's container has (`docs/DEPLOY.md`), is used
-up by about seventy tabs that ask once a second, and by half as many while something changes
-every second and each tab asks twice. How a vCPU of that container compares with a core of this
-machine was not measured. What keeps the number down is the idle stop below: a tab that is left
-open stops asking.
+up by about seventy tabs that ask once a second. How a vCPU of that container compares with a
+core of this machine was not measured. What keeps the number down is the idle stop below: a tab
+that is left open stops asking.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
 After that, a request follows a reply at once if and only if the reply brought the tab log
-entries it did not have yet: there may be more. So a tab that is behind reads the log in
-back-to-back round trips, and so does a tab that sends a long queue (a room's reply to a request
-that carried messages holds entries the tab does not have). A reply that brings the tab nothing
-new is never followed at once: an empty one, a stale one or one that arrives twice, an error,
-entries the tab already has. The next request then waits for a tick of the timer or for the
-user: a shared message is sent at once, and so is a request when the user turns the offline
-switch on or resumes a paused tab (while a request is in flight, they wait for the next one). A
-message of the app's UI that stays in the tab (a keystroke in a draft field, say) starts no
-request. So after its first `sync` request, every request of a tab that is not paced by the
-timer or caused by its user is paid for by at least one new log entry, of which a room's log
-holds at most `maxLog`: a server that answers at once with nothing new, or with an error, is
-asked again at the pace of the timer, and once more for each of those inputs. A tab that is
-paused, or whose log is lost, issues no request at all.
+entries it did not have and there is more to do: the reply says that the log goes on (`more`),
+or the tab still has messages to send (the rest of a long queue, or what its user did while the
+request was in flight). So:
+
+* a tab that is behind reads the log in back-to-back round trips, and makes no request after
+  the reply that says the log ends;
+* a tab with a long queue sends it in back-to-back round trips (a room's reply to a request that
+  carried messages holds entries the tab does not have);
+* a tab that only listens asks once per tick however fast the log grows, unless more than one
+  full reply of entries arrived since its last request;
+* a shared message of a tab's own user costs that tab one request, sent at once, and no second
+  one: the reply that confirms it is followed by another only if the log goes on beyond it or
+  more messages wait;
+* a reply that brings the tab nothing new is never followed at once, whatever it says: an empty
+  one, a stale one or one that arrives twice, an error, entries the tab already has.
+
+The next request then waits for a tick of the timer or for the user: a shared message is sent at
+once, and so is a request when the user turns the offline switch on or resumes a paused tab
+(while a request is in flight, they wait for the next one). A message of the app's UI that stays
+in the tab (a keystroke in a draft field, say) starts no request. So after its first `sync`
+request, every request of a tab that is not paced by the timer or caused by its user is paid for
+by at least one new log entry, of which a room's log holds at most `maxLog`: a server that
+answers at once with nothing new, or with an error, is asked again at the pace of the timer, and
+once more for each of those inputs. A tab that is paused, or whose log is lost, issues no
+request at all. None of this is proved: when a request is issued is tested (section 5).
 
 **A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
 request and asks again. The tab waits for one request at a time, so without this a connection
@@ -452,7 +463,8 @@ are folds of `Room.step`, the function the route applies.
 | Theorem | Statement |
 |---|---|
 | `Room.sync_refuses` (with `Room.admit_ok_iff`, `Room.sync_error`) | A body that is not a request, or is one for another epoch, or one without the secret of its id, leaves the state exactly as it was, and is answered with a refusal. |
-| `Room.accept_eq_model` | An admitted request does what the model sequencer does, in a room that satisfies its invariant (`Room.Inv`) and for a request that leaves the log within `maxLog`: the log afterwards is the model's `submit` folded over the request's ops, and the answer is the model's slice from the request's `start`, of at most `maxReply` entries. |
+| `Room.accept_eq_model` | An admitted request does what the model sequencer does, in a room that satisfies its invariant (`Room.Inv`) and for a request that leaves the log within `maxLog`: the log afterwards is the model's `submit` folded over the request's ops, and the answer is the model's slice from the request's `start`, of at most `maxReply` entries, with `more` set when that log is longer than `start + maxReply`. |
+| `Room.accept_more` | The reply to an accepted request says `more` exactly when the room's log, after the request's own messages were appended, is longer than the reply's `start` plus the number of entries the reply carries. For every state and every request. What a tab does with `more` is not in any theorem. |
 | `Room.join_fresh` | Within the limit, `join` gives the next id (one more than the number of ids given out), with the given secret, and changes nothing else. |
 | `Room.step_spares`, `Room.run_spares` | For as long as the epoch lasts, a request that does not carry the secret of id `j` under id `j` leaves the log entries under id `j`, and `j`'s secret, as they are, and so does every list of such requests. (Such a request can still start the room over, which drops every entry: a `join` at `maxIds`, or another tab's request at `maxLog`.) |
 | `Room.admit_tooLarge`, `Room.entries_le`, `Room.join_full`, `Room.accept_log_full` | The answers and the states at the limits: a body over `maxBytes`, or with more than `maxMsgs` messages or `maxMsgBytes` bytes of them, is answered "too large" (and, by `Room.sync_error`, changes nothing); no answer carries more than `maxReply` entries; at `maxIds` a `join`, and at `maxLog` a request that would add entries, starts the room over. Not in these theorems: the status codes in the table of section 3 (the route's) and what a tab does next (the wrapper's). Those are tested. |
@@ -463,7 +475,7 @@ are folds of `Room.step`, the function the route applies.
 | Theorem | Statement |
 |---|---|
 | `Proto.unescape_escape`, `Proto.escape_field` | An escaped message holds no space and no line break, and unescapes to itself. |
-| `Proto.decodeJoin_encodeJoin`, `Proto.decodeRequest_encodeRequest`, `Proto.decodeReply_encodeReply` | Decoding the encoding of any join reply, request or reply gives it back, whatever text its messages hold. |
+| `Proto.decodeJoin_encodeJoin`, `Proto.decodeRequest_encodeRequest`, `Proto.decodeReply_encodeReply` | Decoding the encoding of any join reply, request or reply gives it back, whatever text its messages hold (a reply with `more` set or not). |
 | `Proto.request_ops_prefix`, `Proto.request_fits` | The ops of the request a tab builds are a prefix of what the tab has to send: its own id, its oldest pending messages, numbered from the right number. It carries at most 200 messages and 1,000 bytes of them. |
 
 `Room.inv_run` (nothing is recorded under an id before it is given out) and `Room.run_spares`
@@ -486,26 +498,31 @@ About Together's step alone: `step_other` (a take or a leave moves only its send
 * the room's functions against hostile requests (an id nobody was given, a wrong secret, an old
   epoch, malformed and oversized bodies, huge numbers, requests replayed and reordered, a tab far
   ahead or far behind) and at each limit, the ones in bytes with characters of more than one
-  byte;
+  byte; what a reply says about the rest of the log, where the log ends exactly at the end of
+  the reply and one entry beyond;
 * a forged request under another tab's id (when requests carried no secret, one such request
   made that tab's pending change vanish): it is refused, and the victim's change reaches the log;
 * a client with 1,100 pending messages, and the program offline for 1,100 clicks;
 * what the wrapper owes an app, on an app with local state that sends two shared messages per
   event; the wrapper's rules for when a request is issued, given up or not issued, one by one
-  (among them: which responses are followed by a request at once and which are not, a new tab
-  that reads a log of several replies with no tick in between, a server that repeats one reply);
+  (among them: which responses are followed by a request at once and which are not, for a tab
+  with nothing pending and for one with messages pending; a new tab that reads a log of several
+  replies with no tick in between and asks nothing after the last; a tab that only listens
+  while another appends an entry per round trip, counted: one request per tick; a server that
+  repeats one reply);
 * the real program against the room over the text format, through a simulated network that
   delays and reorders, fails requests, loses responses, delivers some twice, answers with error
   pages and lets requests hang: a request follows a response at once exactly when the response
-  brought the tab new entries, and after a spell of fair delivery every tab is caught up and
-  shows the replay of the log, with everything its user did in the log once and in order;
+  brought the tab new entries and either says that the log goes on or leaves the tab messages
+  to send, and after a spell of fair delivery every tab is caught up and shows the replay of the
+  log, with everything its user did in the log once and in order;
 * the program fed arbitrary responses; the program under the real runtime in the DOM model (one
   short run); both sequencers side by side.
 
-`leanui-server-tests` (in CI) calls the route: the statuses and the `no-store` header, the
-requests the route does not answer, eight tabs that write at once from eight tasks (every
-message is in the log once, in its tab's order), and a join and a sync over `Std.Http`'s
-in-memory transport.
+`leanui-server-tests` (in CI) calls the route: the statuses and the `no-store` header, the first
+row of a reply that ends the log and of one that the room cut, the requests the route does not
+answer, eight tabs that write at once from eight tasks (every message is in the log once, in its
+tab's order), and a join and a sync over `Std.Http`'s in-memory transport.
 
 Of what Together's view renders, two things are tested: that it says so when the log is lost,
 and that every button is disabled then and while the queue is full. The rest is not: the view
