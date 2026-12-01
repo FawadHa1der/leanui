@@ -569,10 +569,16 @@ def testHttpAdapter : IO Unit := withSite {} fun _ site => do
 decisions themselves are the pure functions of `LeanUI.Sync.Room` (`tests/Sync.lean` and
 `LeanUI.Proofs.SyncRoom`); here: the statuses, the body in and out, and the held request. -/
 def testSyncRoute : IO Unit := do
-  let room ← SyncRoom.new { waitMs := 400, maxWaiting := 1 }
+  let room ← SyncRoom.new { waitMs := 1200, maxWaiting := 1 }
   let site := Route.under "/together" room.route
   let post (path body : String) : IO Res := run site (Req.post s!"/together/{path}" body)
   let entries (r : Res) : Option (List (Nat × String)) := (Sync.Proto.decodeReply r.bodyText).map (·.entries)
+  -- wait (two seconds at most) until the room holds a request
+  let untilHeld (room : SyncRoom) : IO Unit := do
+    let mut tries := 0
+    while (← room.state).waiting == 0 && tries < 400 do
+      IO.sleep 5
+      tries := tries + 1
   -- join: an id, a secret from the operating system, the epoch
   let j ← post "join" ""
   expectEq (j.status, j.header? "cache-control") (200, some "no-store") "join"
@@ -602,29 +608,31 @@ def testSyncRoute : IO Unit := do
   expectEq (entries r) (some [(1, "one\ntwo three\\"), (1, "t 0")]) "wait, with entries to return"
   -- wait: held while there is nothing; one more is beyond the cap and answered at once
   let waiter ← IO.asTask (post "wait" (req b 2 0 []))
-  IO.sleep 150
+  untilHeld room
   expect (!(← IO.hasFinished waiter) && (← room.state).waiting == 1) "a waiting request with nothing to get is held"
+  -- (the time limits below tell "at once" from "after waitMs", with room for a slow machine)
   let t0 ← IO.monoMsNow
   let r ← post "wait" (req a 2 2 [])
-  expect (r.status == 200 && entries r == some [] && (← IO.monoMsNow) - t0 < 200) "beyond the cap a waiting request is answered at once"
+  expect (r.status == 200 && entries r == some [] && (← IO.monoMsNow) - t0 < 600) "beyond the cap a waiting request is answered at once"
   -- the log grows: the held request is answered with the new entry
   let t0 ← IO.monoMsNow
   discard <| post "sync" (req a 2 2 ["three"])
   let r ← IO.ofExcept (← IO.wait waiter)
-  expect (entries r == some [(1, "three")] && (← IO.monoMsNow) - t0 < 300) "the held request is answered when the log grows"
+  expect (entries r == some [(1, "three")] && (← IO.monoMsNow) - t0 < 600) "the held request is answered when the log grows"
   expectEq (← room.state).waiting 0 "and is no longer counted"
   -- nobody writes: answered with nothing when the time is up
   let t0 ← IO.monoMsNow
   let r ← post "wait" (req b 3 0 [])
   let dt := (← IO.monoMsNow) - t0
-  expect (r.status == 200 && entries r == some [] && dt ≥ 350 && dt < 3000) s!"a held request is answered with nothing after waitMs ({dt} ms)"
+  expect (r.status == 200 && entries r == some [] && dt ≥ 1100 && dt < 6000) s!"a held request is answered with nothing after waitMs ({dt} ms)"
   expect ((← room.state).waiting == 0 && (← room.live.get).held.isEmpty) "and is no longer counted or listed"
   -- the room starts over while a request is held: the request is told its epoch is over
   let room ← SyncRoom.new { waitMs := 5000, maxIds := 1 }
   let site := Route.under "/r" room.route
   let some c := Sync.Proto.decodeJoin (← run site (Req.post "/r/join" "")).bodyText | throw (IO.userError "FAILED: join")
   let waiter ← IO.asTask (run site (Req.post "/r/wait" (req c 0 0 [])))
-  IO.sleep 100
+  untilHeld room
+  expectEq (← room.state).waiting 1 "the room holds the request"
   let t0 ← IO.monoMsNow
   let some d := Sync.Proto.decodeJoin (← run site (Req.post "/r/join" "")).bodyText | throw (IO.userError "FAILED: join")
   expect (d.id == 1 && d.epoch == c.epoch + 1) "the join after the last id starts the room over"

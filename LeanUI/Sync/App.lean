@@ -40,7 +40,8 @@ request. One that has had neither a response nor an error for `giveUpMs` no long
 flight: the tab counts a failed request and asks again, so a connection that hangs cannot stall
 it for good. A server must therefore hold a waiting request for less than `giveUpMs`. If the
 answer still arrives, it is taken like any other reply, and `Client.receive` uses only what is
-new in it.
+new in it. The request itself is not aborted (there is no command for that): the browser keeps
+its connection until the browser ends it.
 
 **Idle tabs stop asking.** After `idleMs` without input from its user (counted in timer ticks) a
 tab is paused: it issues no request and stops its timer, and the waiting request, when it comes

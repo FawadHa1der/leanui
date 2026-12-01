@@ -1046,6 +1046,8 @@ def room : IO Unit := do
   let refusals : List (String × String × Answer) := [
     ("an id nobody was given", enc 3 1111 0 0 ["l"], .refused),
     ("id 0", enc 0 0 0 0 ["l"], .refused),
+    ("id 0 with the first tab's secret", enc 0 1111 0 0 ["l"], .refused),
+    ("the id after the last, with the last tab's secret", enc 3 2222 0 0 ["l"], .refused),
     ("a huge id", enc (10 ^ 40) 1111 0 0 ["l"], .refused),
     ("another tab's id with one's own secret", enc 1 2222 2 2 ["l"], .refused),
     ("the right id with a wrong secret", enc 1 1112 2 2 ["l"], .refused),

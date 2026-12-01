@@ -231,7 +231,8 @@ reaches a log. Requests the old room held are answered `409` at once.
 What follows from that, and is not prevented: anyone can join; anyone can make the room start
 over, by joining 1,000 times or by filling the log; anyone who has joined can keep 64 requests
 held, which turns long poll into polling for everybody else. Every `join` that reaches the room
-uses up an id, also when its reply is lost. The HTTP adapter reads a request body of up to
+uses up an id, also when its reply is lost, and every page load is a `join`: in ordinary use too,
+the load after the thousandth of an epoch starts the sheet over for everybody. The HTTP adapter reads a request body of up to
 `Config.maxBody` (1 MiB by default) before the room sees its size. The limits of a room should
 not be set below what a tab sends (up to 200 messages in a body of up to about 2,300 bytes), or
 the tab's own requests are refused.
@@ -265,7 +266,9 @@ nothing, or with an error, is asked again at the pace of the timer.
 
 **A request with no answer is given up** after 30 s (`giveUpMs`): the tab counts a failed
 request and asks again, so a connection that hangs cannot stall it for good. An answer that still
-arrives is taken like any other reply. `waitMs` must stay well below 30 s.
+arrives is taken like any other reply. `waitMs` must stay well below 30 s. The tab cannot abort
+the request it gives up (there is no command for that), so the browser keeps its connection
+until the browser itself ends it.
 
 **An idle tab stops asking.** After three minutes without input from its user (`idleMs`) the tab
 issues no request and stops its timer (`Status.paused`). The next input resumes it: any message
@@ -394,15 +397,17 @@ No browser test comes with the library: those come with the page.
   is gone, and so is what tabs of the old epoch had pending.
 * **Whether a user got what they clicked.** The rule of the sheet is not the user's intent: a
   take in a full shift does nothing, and anyone's clear empties the sheet.
-* **The secret.** That it is not guessed (128 bits from `IO.getRandomBytes`, which is trusted)
-  and not read on the way. Whoever has a tab's secret can write as that tab.
+* **The secret.** That it is not guessed (128 bits from `IO.getRandomBytes`, which is trusted;
+  the room compares secrets with ordinary equality, not in constant time) and not read on the
+  way. Whoever has a tab's secret can write as that tab.
 * **The glue between the proved functions and HTTP**: `LeanUI.Server.Sync`, `LeanUI.Server.Run`
   and `Std.Http`, the browser's `fetch`, `runtime/leanui.js` and `LeanUI.App`.
 * **The text format on bodies no encoder wrote.** The decoders are total and refuse what they
   cannot read whole; nothing more is specified.
 * **That every build computes the same step.** Tabs replay the log with the wasm64 build; the
   tests run the native build of the same definitions. The sequencer does not run the step at
-  all.
+  all. (Outside CI, `leanui-sync-tests` was also built to wasm64 and run under Node: on the
+  seeds compared, it printed what the native build printed.)
 * **The usual base**: Lean's kernel, which checks the proofs; Lean's compiler and the C and wasm
   toolchains, which turn the same definitions into the code that runs; the compiled `Array` and
   `Std.HashMap`.
