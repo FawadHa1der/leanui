@@ -170,8 +170,9 @@ def get32 (a : @& ByteArray) (i : USize) (h : InPx a i) : UInt32 :=
 
 /-- `set32`'s Lean body as a compiled function with a C name: what the inline C below calls for a
 shared array. An exported function owns its arguments, so the C hands over its reference to `a`
-and owns the result (a copy, which `uset` makes). It checks `InPx` itself, because C cannot pass
-the proof; outside it returns the array as it is, and the C only calls it inside. -/
+and owns the result (a copy, which `uset` makes). It checks `InPx` itself: C has no proof to give
+(for a proof parameter it could only pass a dummy, which the body would then trust). Outside it
+returns the array as it is, and the C only calls it inside. -/
 @[export leanui_editor_set32_slow, noinline]
 def set32Slow (a : ByteArray) (i : USize) (v : UInt32) : ByteArray :=
   if h : InPx a i then put4w a i h v (v >>> 8) (v >>> 16) (v >>> 24) else a

@@ -291,7 +291,9 @@ theorem incWord_size (t : ByteArray) (k : Nat) : (incWord t k).size = t.size := 
   simp [incWord]
 
 /-- `histAdd`'s Lean body as a compiled function with a C name: what the inline C below calls for
-a shared table (see `set32Slow`). It owns `t` and returns a copy with the four counts added. -/
+a shared table (see `set32Slow`). It owns `t` and returns a copy with the four counts added.
+`histAdd`'s size hypothesis is not a parameter: the body does not use it (`incWord` reads and
+writes with bounds checks). -/
 @[export leanui_editor_hist_add_slow, noinline]
 def histAddSlow (t : ByteArray) (v : UInt32) : ByteArray :=
   let r := v &&& 255

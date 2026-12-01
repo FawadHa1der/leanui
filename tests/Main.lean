@@ -412,12 +412,20 @@ def testEncoding : IO Unit := do
 `testEncoding` appends constant strings. A constant is a persistent object, whose references the
 runtime does not count, so a wrong count in the C does not show there: with C that released the
 string once too often (the earlier C, compiled by Lean 4.36), those appends passed, and the run
-ended further on with a segmentation fault. Here every string and array is built at run time, and
-the checks read reference counts as well as bytes: after a call the string has the references it
-had before, the result has one, and a second holder of the array has the old bytes and the only
-reference to them. Both ways through the C are taken: its own stores, in place, into an exclusive
-array with room; and the compiled Lean body (`pushU32Slow`, `appendUtf8Slow`) for an array that
-is full, held twice, or shared between threads (counted atomically, never exclusive for the C). -/
+failed further on, usually with a segmentation fault. Here every string and array is built at run
+time, and the checks read reference counts as well as bytes: after a call the string has the
+references it had before, the result has one, and a second holder of the array has the old bytes
+and the only reference to them. Both ways through the C are taken: its own stores, in place, into
+an exclusive array with room; and the compiled Lean body (`pushU32Slow`, `appendUtf8Slow`) for an
+array that is full, held twice, or shared between threads (counted atomically, never exclusive for
+the C).
+
+Two limits. `isExclusiveUnsafe` is false for every object shared between threads, so the threads
+part compares each result in bytes only, and reads the count of the shared array and of the shared
+string once, when the threads have ended (`countNow`): one reference to each must be left. And a
+reference that the C kept to an exclusive array without room is not seen: the array grows into a
+new one, and nobody is left who could see whether the old one was freed. (Kept to an array that
+is written in place, has a second holder or is shared between threads, it shows in a count.) -/
 
 /-- The specification of `appendUtf8`, compiled as ordinary Lean. -/
 def refAppendUtf8 (b : ByteArray) (s : String) : ByteArray := b ++ s.toUTF8
@@ -434,6 +442,16 @@ example : @appendUtf8 = @refAppendUtf8 := rfl
 /-- The address of `a` at this point of the run (a pure `addrOf a` may be computed later, and the
 reference it then needs would make the write under test copy). -/
 @[implemented_by addrNowImpl] opaque addrNow {α : Type} (a : @& α) : BaseIO USize
+
+/-- The reference-count field of the object `a` as the runtime stores it (`lean.h`): `n` references
+are `n` for an object of one thread and `-n` for an object shared between threads, whose
+references are counted atomically. Test only: it is how the count of an object of the second kind
+can be read at all. -/
+@[extern c inline "((uint32_t)((lean_object *)#2)->m_rc)"]
+opaque countField {α : Type} (a : @& α) : Int32
+
+/-- `countField a` at this point of the run. -/
+@[noinline] def countNow {α : Type} (a : @& α) : BaseIO Int32 := pure (countField a)
 
 /-- Report a failed check and stop at once. An exception would first release what the failing
 function holds, and after a wrong reference count that can crash before the message is out. -/
@@ -574,6 +592,15 @@ def testInlineC : IO Unit := do
     match t.get with
     | .ok bad => if bad != 0 then fail s!"{bad} results on objects shared between threads differ from the specification"
     | .error e => fail s!"a thread failed: {e}"
+  -- The threads have ended and given up what they held (the runtime releases a task's closure
+  -- before it sets the task's result), so one reference to each object is left, this function's:
+  -- the count field reads -1. A call that released the string without taking a reference first,
+  -- or kept a reference to the string or to the array, shows here
+  let (strCount, arrCount) := (← countNow str, ← countNow arr)
+  unless strCount == -1 do
+    fail s!"the string shared between threads does not have exactly one reference left (count field {strCount}, want -1)"
+  unless arrCount == -1 do
+    fail s!"the array shared between threads does not have exactly one reference left (count field {arrCount}, want -1)"
   unless arr == (← heapBuf 37 4096) && str == (← heapStr 300 5) do fail "an object shared between threads changed"
   IO.println "  inline C against its specification (bytes and reference counts): ok"
 
