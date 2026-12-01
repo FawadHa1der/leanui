@@ -62,11 +62,11 @@ The randomized suites:
   and requests are forged under the tabs' ids, without their secrets, or for another epoch, or as
   garbage: each must be refused and leave the log alone. Every sheet a tab shows must keep the
   rule, and no tab may have more requests unanswered than two and the ones it gave up. (The
-  queues stay far below `maxPending` here; the bound is the long-offline scenario's.) At checkpoints: nothing a tab's user did
-  is lost or doubled on its screen, and its screen is the replay of the prefix it has with its
-  pending messages on top; then, after a spell of fair delivery in which the requests that hang
-  stay hanging, every tab must be caught up and show the replay of the log, with everything its
-  user did in the log once and in order.
+  queues stay far below `maxPending` here; the bound is the long-offline scenario's.) At
+  checkpoints: nothing a tab's user did is lost or doubled on its screen, and its screen is the
+  replay of the prefix it has with its pending messages on top; then, after a spell of fair
+  delivery in which the requests that hang stay hanging, every tab must be caught up and show the
+  replay of the log, with everything its user did in the log once and in order.
 * **lies**: the real program fed arbitrary messages: clicks, ticks, and responses of any status
   with bodies no honest sequencer would send (entries nobody logged, wrong ids, wrong starts).
   Only the sheet's rule is checked (that is all `Together.Proofs.program_ok` promises), and that

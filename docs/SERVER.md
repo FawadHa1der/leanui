@@ -290,7 +290,7 @@ runtime claims them, given the hydration buffer of `mount`, and compared with th
 
 ## Testing
 
-Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
+Native (`.lake/build/bin/leanui-server-tests [--bench]`, a few seconds):
 
 - URL decoding and traversal refusal, media types, protocol bodies, script-safe JSON, the page
   template in its four boot modes;
@@ -305,9 +305,9 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
   HEAD, 400/404/413);
-- the route of a room of shared state, with real waiting: the statuses, a held request that is
-  woken, one that times out, one beyond the cap, one held by a room that starts over, eight
-  readers and a writer at once;
+- the route of a room of shared state, with real waiting: the statuses, a `sync` that is not
+  held, a held request that is woken, one that times out, one beyond the cap, one held by a room
+  that starts over, eight readers and a writer at once;
 - the CLI's options and scaffold; the measurements above.
 
 Browser (`node tests/browser/server.mjs [chromium|firefox|all]`, under the host browser lock,
