@@ -878,6 +878,14 @@ end Prog
 
 /-! ## Fixed scenarios -/
 
+/-- How often `pat` occurs in `s`. -/
+def occurrences (s pat : String) : Nat := (s.splitOn pat).length - 1
+
+/-- The sheet's view renders buttons for this tab, and every one of them is disabled. -/
+def allDisabled (m : Prog.Tab) : Bool :=
+  let page := (Together.program.view m).render
+  occurrences page "<button" > 0 && occurrences page "<button" == occurrences page " disabled=\"\""
+
 /-- Characters a text format could trip over: its own separators and escapes, control characters,
 digits, and characters of two, three and four bytes. -/
 def alphabet : Array Char :=
@@ -1192,6 +1200,7 @@ def longOffline : IO Unit := do
     let (r, m, _) ← tell Together.app lim r m (.ui (if k % 2 == 0 then .take (k / 2 % 4) else .leave))
     return (r, m)
   expectEq (m.status.pending, m.status.full, r.seq.log.size) (Sync.maxPending, true, 0) "offline for 1,100 clicks, the tab keeps maxPending of them and says that its queue is full"
+  expect (allDisabled m && occurrences (Together.program.view m).render "id=\"full\"" == 1) "the sheet's view says so too, and disables every button"
   expect (m.client.pending == texts.take Sync.maxPending) "the first ones, in order"
   let (r, other, _) ← tell Together.app lim r other (.ui (.take 3))
   let (r, m, urls) ← tell Together.app lim r m (.online true)
@@ -1467,6 +1476,9 @@ def scenarios : IO Unit := do
   expect (gone.status.lost && !gone.busy && (asks cmd).isEmpty && !ticking gone) "told that its epoch is over, a tab gives the log up and stops its timer"
   for msg in [(.ui .resume : Together.Msg), .ui .leave, .online true, .tick] do
     expect (asks (Together.program.update msg gone).2).isEmpty "a tab whose log is gone starts no request"
+  -- the sheet's view says that the sheet is gone, and disables every button (a tab in use has some to click)
+  expect (occurrences (Together.program.view gone).render "This sheet is gone" == 1 && allDisabled gone && !allDisabled m1)
+    "the view of a tab whose log is gone says so and disables every button"
   -- the room starts over under the next epoch: the tabs say so, stop asking and take no clicks
   let w := { w with srv := { lim, room := w.srv.room.startOver }, toServer := #[], toTab := #[] }
   let (w, st) := feed w st 0 (.ui .leave)

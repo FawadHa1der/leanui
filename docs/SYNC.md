@@ -262,13 +262,18 @@ happens at each is crude.
 The products are what a server and a tab have to carry. A log holds up to `maxLog × maxMsgBytes`
 bytes of messages (10 MB with the defaults), which every tab that opens downloads and replays;
 a reply holds up to `maxReply × maxMsgBytes` (0.5 MB), which escaping at most doubles on the
-wire. A tab that opens reads the log at one reply per tick, 500 entries a second, and shows an
-older sheet until it has all of it. In Chromium on localhost a new tab had a full log of 10,000
-entries after 19.1 to 19.2 s, with entries of 3 bytes and of 1,000 bytes alike (two interleaved
-rounds of each; CI machine, to be re-measured on the reference Mac). The defaults of `maxMsgs`
-and `maxMsgBytes` are what a tab sends at most (`Proto.request_fits`), and the default of
-`maxBytes` leaves room for the largest body such a request can have (about 2,300 bytes; tested,
-not proved).
+wire. The defaults of `maxMsgs` and `maxMsgBytes` are what a tab sends at most
+(`Proto.request_fits`), and the default of `maxBytes` leaves room for the largest body such a
+request can have (about 2,300 bytes; tested, not proved).
+
+A tab that opens reads the log at one reply per tick, 500 entries a second, and shows an older
+sheet until it has all of it. In Chromium on localhost a new tab had a full log of 10,000 entries
+after 19.1 to 19.2 s, with entries of 3 bytes and of 1,000 bytes alike (two interleaved rounds of
+each; CI machine, to be re-measured on the reference Mac). A tab whose user sends a message does
+not wait for ticks: the message stays pending until the tab has the log up to it, and a tab with
+a message pending asks again at once after every reply that brought entries. With one click
+right after joining, a new tab had the full log after 0.3 to 0.4 s with entries of 3 bytes (three
+rounds) and after 2.1 to 2.2 s with entries of 1,000 bytes (two rounds).
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -480,8 +485,9 @@ requests the route does not answer, eight tabs that write at once from eight tas
 message is in the log once, in its tab's order), and a join and a sync over `Std.Http`'s
 in-memory transport.
 
-Not tested here: what Together's view renders (which controls it disables, what it says when the
-log is lost). Its view is a placeholder for the page, whose browser test will look at it.
+Of what Together's view renders, two things are tested: that it says so when the log is lost,
+and that every button is disabled then and while the queue is full. The rest is not: the view
+is a placeholder for the page, whose browser test will look at it.
 
 No browser test comes with the library: those come with the page.
 
