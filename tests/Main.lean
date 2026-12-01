@@ -264,6 +264,73 @@ def testRender : IO Unit := do
   unless got == want do throw (IO.userError s!"render: {got}")
   IO.println "  render: ok"
 
+/-- `Html.render` writes a tag or attribute name only if the HTML tokenizer reads it back as one
+name, with ASCII upper case lowered (LeanUI/Render.lean): the exact output for names it must
+refuse and for unusual names it must write as they are. -/
+def testRenderNames : IO Unit := do
+  let mut checks := 0
+  let same (v : Html Unit) (want what : String) : IO Unit :=
+    unless v.render == want do
+      throw (IO.userError s!"render names, {what}: {v.render.quote}, expected {want.quote}")
+  -- A refused name as an attribute and as a property of each of the three forms, each on an
+  -- element of its own: a property is also left out when an attribute of its name exists, so
+  -- beside such an attribute this would not notice a property whose name is not checked.
+  let refused (name : String) : IO Unit := do
+    same (el "p" #[.attr name "v"] #[]) "<p></p>" s!"attribute {name.quote}"
+    same (el "p" #[.prop name (.str "v")] #[]) "<p></p>" s!"string property {name.quote}"
+    same (el "p" #[.prop name (.bool true)] #[]) "<p></p>" s!"boolean property {name.quote}"
+    same (el "p" #[.prop name (.num 2)] #[]) "<p></p>" s!"number property {name.quote}"
+  -- an attribute or property with a refused name is not written (properties render three ways)
+  let markup := "a><img src=x onerror=window.__pwned=1 b"
+  same (el "div" #[.attr markup "v"] #[text "hi"]) "<div>hi</div>" "attribute"
+  same (el "input" #[.prop markup (.str "v")] #[]) "<input>" "string property"
+  same (el "input" #[.prop markup (.bool true)] #[]) "<input>" "boolean property"
+  same (el "input" #[.prop markup (.num 2)] #[]) "<input>" "number property"
+  -- an element with a refused tag name is `x-invalid`, with its attributes and children
+  same (el "img src=x onerror=window.__pwned=2" #[cls "c"] #[text "hi"]) "<x-invalid class=\"c\">hi</x-invalid>" "tag"
+  same (el "a b" #[.attr "c d" "v", id "i"] #[el "e/f" #[.attr "g>h" "v"] #[text "t"], text "u"])
+    "<x-invalid id=\"i\"><x-invalid>t</x-invalid>u</x-invalid>" "nested"
+  -- the empty name
+  same (el "" #[.attr "" "v", id "i"] #[]) "<x-invalid id=\"i\"></x-invalid>" "empty names"
+  refused ""
+  checks := checks + 11
+  -- each refused character: at the start, in the middle and at the end of a name, right after a
+  -- non-ASCII letter, and 60 bytes into a name
+  let long := "".pushn 'a' 60
+  for c in ['\t', '\n', '\x0c', '\r', ' ', '/', '>', '\x00'] do
+    for name in [s!"{c}a", s!"a{c}b", s!"a{c}", s!"aé{c}b", s!"{long}{c}b"] do
+      same (el name #[] #[]) "<x-invalid></x-invalid>" s!"tag {name.quote}"
+      checks := checks + 1
+  for c in ['\t', '\n', '\x0c', '\r', ' ', '/', '>', '=', '\x00', '"', '\'', '<'] do
+    for name in [s!"{c}", s!"{c}a", s!"a{c}b", s!"a{c}", s!"é{c}b", s!"{long}{c}b"] do
+      refused name
+      checks := checks + 4
+  -- a tag name starts with an ASCII letter (`@`, `[`, the backtick and `{` are the characters next
+  -- to `A`, `Z`, `a` and `z`)
+  for name in ["1a", "-a", "_a", ":a", "é", "!--", "?a", "/a", "@a", "[a", "`a", "{a", "\u0120"] do
+    same (el name #[] #[]) "<x-invalid></x-invalid>" s!"tag {name.quote}"
+    checks := checks + 1
+  -- valid names are written as they are, however unusual: upper case, a custom element, a
+  -- non-ASCII letter after the first character, a long name
+  same (el "my-el" #[.attr "data-x" "1", .attr "aria-label" "l", .attr "xlink:href" "#a", .attr "viewBox" "0 0 1 1"] #[])
+    "<my-el data-x=\"1\" aria-label=\"l\" xlink:href=\"#a\" viewBox=\"0 0 1 1\"></my-el>" "unusual attributes"
+  same (el "DIV" #[.attr "ID" "i", .prop "tabIndex" (.num 2), .prop "é" (.bool true)] #[el "my-élément" #[] #[], el "h1" #[] #[]])
+    "<DIV ID=\"i\" tabIndex=\"2.000000\" é><my-élément></my-élément><h1></h1></DIV>" "upper case and non-ASCII"
+  same (el s!"x-{long}" #[.attr s!"data-{long}" "v", .prop s!"é{long}" (.bool true)] #[])
+    s!"<x-{long} data-{long}=\"v\" é{long}></x-{long}>" "long names"
+  -- `=`, `"`, `'` and `<` are refused in attribute names only
+  same (el "a=b\"c'd<e" #[] #[]) "<a=b\"c'd<e></a=b\"c'd<e>" "a tag name with =, quotes and <"
+  -- letters whose code points end in the byte of a refused character (U+0120 in 0x20, U+013E in
+  -- `>`, U+022F in `/`, U+0100 in NUL, U+013D in `=`, U+0122 in `"`): the check reads UTF-8 bytes
+  let low := "\u0120\u013e\u022f\u0100\u013d\u0122"
+  same (el ("a" ++ low) #[.attr low "v"] #[]) s!"<a{low} {low}=\"v\"></a{low}>" "letters ending in a refused byte"
+  -- a refused name does not hide a valid one, a void element stays void, and the line feed
+  -- that `pre` doubles is not doubled in `x-invalid`
+  same (el "br" #[.attr "a b" "1", cls "c", .attr "a b" "2"] #[]) "<br class=\"c\">" "void"
+  same (el "pre " #[] #[text "\nx"]) "<x-invalid>\nx</x-invalid>" "not pre"
+  checks := checks + 7
+  IO.println s!"  render, names ({checks} exact outputs): ok"
+
 /-! ## Subscriptions shared by several parts of an app -/
 inductive SMsg | urlA (u : String) | urlB (u : String) | tickA | tickB
 def subsProg : Program (Array String) SMsg where
@@ -411,6 +478,7 @@ def main : IO UInt32 := do
   IO.println "leanui tests"
   testEncoding
   testRender
+  testRenderNames
   testPlanner 20000
   testCounter
   testLazy

@@ -287,6 +287,27 @@ duplicate attributes, void elements, properties) are rendered, parsed by
 `LeanUI.Server.Testing.parseHtml` (which applies the parser's rewrites above), claimed as the
 runtime claims them, given the hydration buffer of `mount`, and compared with the view.
 
+### Names
+
+Text and attribute values are escaped; a name cannot be, so `Html.render` checks it. A tag name is
+written only if it starts with an ASCII letter and contains no tab, line feed, form feed, carriage
+return, space, `/`, `>` or NUL; an attribute or property name only if it is not empty and contains
+none of those and no `=`, `"`, `'` or `<` (`tagNameOk`, `attrNameOk`: the HTML tokenizer reads such
+a name back as one name, with ASCII upper case lowered; tree construction, which comes after it, is
+not part of this check). An attribute or property with any other name is left out, and an element
+with any other tag name is written as `x-invalid`, with its attributes and children. This is a check
+with tests, not a proof: exact outputs (`tests/Main.lean`), random views with hostile names rendered
+and read back by the tests' parser model (`leanui-props`, suite `ssr`), and such renderings loaded
+as documents in a browser, where no markup from a name may run and the nodes the browser parsed must
+be the view's, without those names (`tests/browser/fuzz.mjs`). It does **not** make a name that an
+attacker chose safe: `onclick` and `script` are valid names, so never take a tag, attribute or
+property name from untrusted input. In the browser a name is never written into HTML: the runtime
+passes a tag name to `createElement` or `createElementNS` and an attribute name to `setAttribute`,
+which throw `InvalidCharacterError` for an empty name and for a name with white space, `/`, `>`, NUL
+or, in an attribute name, `=` (the DOM standard; seen in Chromium 157), and a property name is a
+JavaScript property key. Those functions accept a few names the server refuses, such as a tag name
+that starts with a non-ASCII letter.
+
 ## Testing
 
 Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
