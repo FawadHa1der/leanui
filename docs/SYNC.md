@@ -600,6 +600,6 @@ Not tested there: more than a few tabs; a network that fails (the test's network
 (`leanui-sync-tests` checks that the program drops it); the limits of the room; the page behind
 the Worker.
 
-**What the page costs a server.** Each open tab is one request a second, until it has had no
-input for three minutes (section 4). The log is in the server's memory: `docs/DEPLOY.md` says
-what that means for the site's container.
+**What the page costs a server.** Each open tab is one request a second, and a few more while
+changes are made, until it has had no input for three minutes (section 4). The log is in the
+server's memory: `docs/DEPLOY.md` says what that means for the site's container.

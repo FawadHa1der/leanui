@@ -230,9 +230,9 @@
 
     <h3>What this page costs</h3>
     <p>
-      Every open tab asks the server once a second, whether anything changed or not, and at once
-      when its visitor changes something. A tab stops asking after three minutes without input,
-      until its next input.
+      Every open tab asks the server once a second, whether anything changed or not, and up to
+      twice more for each change it sends or receives. A tab stops asking after three minutes
+      without input, until its next input.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
       tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a> and, with the page's clock run
       forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>

@@ -96,18 +96,18 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   container. Its log is in the memory of the `leanui-site` process: it is gone when the container
   sleeps (see "Sleep") and with every deploy (see "Updates"), and a tab that was open then says
   that its sheet is gone and asks for a reload. Every open tab sends one request a second,
-  whether anything changed or not (and one at once when its visitor changes something), and stops
-  after three minutes without input, until its next input. Each of them is also a request to the
-  Worker and to the Durable Object. The container library renews the sleep timer with every
-  request it forwards (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the
-  container stays awake while a tab is asking: it can sleep 15 minutes after the last request,
-  which is about 18 minutes after the last input in the last open tab. What a request costs the
-  server, and how many asking tabs a quarter of a core carries at that cost, is in
-  `docs/SYNC.md`, section 4: measured on another machine, not in the container and not behind the
-  Worker. The Worker needs no change for these requests: it hands every request to the container
-  as it is, method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
-  `containerFetch` passes that request on). That was read, not run: the first deploy with this
-  page is its first test behind the Worker.
+  whether anything changed or not (and up to twice more for each change it sends or receives),
+  and stops after three minutes without input, until its next input. Each of them is also a
+  request to the Worker and to the Durable Object. The container library renews the sleep timer
+  with every request it forwards (`containerFetch` of `@cloudflare/containers` 0.3.7, by
+  reading), so the container stays awake while a tab is asking: it can sleep 15 minutes after the
+  last request, which is about 18 minutes after the last input in the last open tab. What a
+  request costs the server, and how many asking tabs a quarter of a core carries at that cost, is
+  in `docs/SYNC.md`, section 4: measured on another machine, not in the container and not behind
+  the Worker. The Worker needs no change for these requests: it hands every request to the
+  container as it is, method and body included (`src/worker.js`: `new Request(request, …)` keeps
+  both, and `containerFetch` passes that request on). That was read, not run: the first deploy
+  with this page is its first test behind the Worker.
 - **Compression**: the server sends the precompressed `.br`/`.gz` siblings to clients that
   accept them (`Content-Encoding`, `Vary: Accept-Encoding`). Brotli at quality 11 is smaller than
   compression on the fly: the site's wasm is 194 KB. The container's response does not reach the
