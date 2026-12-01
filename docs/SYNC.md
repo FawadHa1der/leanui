@@ -255,7 +255,7 @@ happens at each is crude.
 | `maxBytes`: bytes of a request body | 2,400 | refused with `413`; nothing changes |
 | `maxMsgs`: messages in a request | 200 | refused with `413`; nothing changes |
 | `maxMsgBytes`: bytes of a request's messages together (as UTF-8, before escaping) | 1,000 | refused with `413`; nothing changes. So no log entry is longer than this |
-| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start`; the tab gets the next ones with its next request: at its next tick, or at once while it has messages pending |
+| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start`; the tab gets the next ones with its next request, which it sends at once |
 | `maxIds`: ids given out in an epoch | 1,000 | the next `join` starts the room over, and is its first id |
 | `maxLog`: log entries in an epoch | 10,000 | a request that would make the log longer appends nothing, starts the room over and gets `409` |
 
@@ -266,14 +266,8 @@ wire. The defaults of `maxMsgs` and `maxMsgBytes` are what a tab sends at most
 (`Proto.request_fits`), and the default of `maxBytes` leaves room for the largest body such a
 request can have (about 2,300 bytes; tested, not proved).
 
-A tab that opens reads the log at one reply per tick, 500 entries a second, and shows an older
-sheet until it has all of it. In Chromium on localhost a new tab had a full log of 10,000 entries
-after 19.1 to 19.2 s, with entries of 3 bytes and of 1,000 bytes alike (two interleaved rounds of
-each; CI machine, to be re-measured on the reference Mac). A tab whose user sends a message does
-not wait for ticks: the message stays pending until the tab has the log up to it, and a tab with
-a message pending asks again at once after every reply that brought entries. With one click
-right after joining, a new tab had the full log after 0.3 to 0.4 s with entries of 3 bytes (three
-rounds) and after 2.1 to 2.2 s with entries of 1,000 bytes (two rounds).
+A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
+an older sheet until it has all of it.
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -295,10 +289,10 @@ body of up to about 2,300 bytes), or the tab's own requests are refused.
 `Shared.program` owns the `Client`, the requests and one timer.
 
 **The tab polls.** Once it has joined, a tab sends one `sync` request at every tick of its timer
-(`pollMs`: one second), and one at once when its user sends a shared message. It waits for one
-request at a time: what its user does while a request is in flight goes with the next one. A
-reply may be late or stale: the tab uses only the entries past what it has, and ignores a reply
-that would leave a gap.
+(`pollMs`: one second), one at once when its user sends a shared message, and one at once after
+a reply that brought it log entries it did not have. It waits for one request at a time: what
+its user does while a request is in flight goes with the next one. A reply may be late or stale:
+the tab uses only the entries past what it has, and ignores a reply that would leave a gap.
 
 So a change shows in another tab at that tab's next tick, up to a second later. Measured in
 Chromium against the native server on localhost, with all tabs in one browser context (one
@@ -313,7 +307,8 @@ case. Nine tabs of one profile, opened one after another, each loaded in 22 to 4
 joined after 111 to 170 ms.
 
 **What polling costs a server.** One request a second from every tab that is not paused, whether
-anything changed or not (measured: 10 requests in 10 s from each of nine idle tabs, three times).
+anything changed or not (measured: 10 requests in 10 s from each of nine idle tabs, three times),
+and one more after each reply that brought the tab something new.
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
 fifty, about a third of a percent per tab (20 s per round, three interleaved rounds; CI machine,
@@ -327,14 +322,19 @@ this machine was not measured. What keeps the number down is the idle stop below
 left open stops asking.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
-After that, a request follows a reply at once only if the reply carried log entries and the tab
-still has messages pending (the rest of a long queue, or what its user did meanwhile). Otherwise
-the next request waits for a tick of the timer or for the user: a shared message is sent at once,
-and so is a request when the user turns the offline switch on or resumes a paused tab (while a
-request is in flight, they wait for the next one). A message of the app's UI that stays in the
-tab (a keystroke in a draft field, say) starts no request. So a server that answers at once with
-nothing, or with an error, is asked again at the pace of the timer, and once more for each of
-those inputs.
+After that, a request follows a reply at once if and only if the reply brought the tab log
+entries it did not have yet: there may be more. So a tab that is behind reads the log in
+back-to-back round trips, and so does a tab that sends a long queue (a room's reply to a request
+that carried messages holds entries the tab does not have). A reply that brings the tab nothing
+new is never followed at once: an empty one, a stale one or one that arrives twice, an error,
+entries the tab already has. The next request then waits for a tick of the timer or for the
+user: a shared message is sent at once, and so is a request when the user turns the offline
+switch on or resumes a paused tab (while a request is in flight, they wait for the next one). A
+message of the app's UI that stays in the tab (a keystroke in a draft field, say) starts no
+request. So every request that is not paced by the timer or caused by the user is paid for by at
+least one new log entry: a server that answers at once with nothing new, or with an error, is
+asked again at the pace of the timer, and once more for each of those inputs. A tab that is
+paused, or whose log is lost, issues no request at all.
 
 **A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
 request and asks again. The tab waits for one request at a time, so without this a connection

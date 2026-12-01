@@ -38,8 +38,8 @@ The fixed scenarios:
   reads the shared state, a UI message that stays in the tab, the bound of the queue in the
   middle of one event.
 * **scenarios**: two tabs through the real program by hand (double booking, when a request is
-  issued and when it is not, lies, a request that gets no answer, the idle stop, a room that
-  starts over).
+  issued and when it is not, a tab that is several replies behind, a server that repeats itself,
+  lies, a request that gets no answer, the idle stop, a room that starts over).
 * **runtime**: the program under the real runtime (`LeanUI.start`) and the DOM model.
 
 The randomized suites:
@@ -62,9 +62,10 @@ The randomized suites:
   requests hang with no answer at all, for long or for good. One more id sends requests of its
   own making, under its own id and secret; and requests are forged under the tabs' ids, without
   their secrets, or for another epoch, or as garbage: each must be refused and leave the log
-  alone. Every sheet a tab shows must keep the rule, and no tab may have more requests unanswered
-  than one, the ones it gave up and the responses that came twice. (The queues stay far below
-  `maxPending` here; the bound is the long-offline scenario's.) At
+  alone. Every sheet a tab shows must keep the rule, no tab may have more requests unanswered than
+  one, the ones it gave up and the responses that came twice, and a request must follow a `sync`
+  response at once exactly when that response brought the tab entries it did not have. (The
+  queues stay far below `maxPending` here; the bound is the long-offline scenario's.) At
   checkpoints: nothing a tab's user did is lost or doubled on its screen, and its screen is the
   replay of the prefix it has with its pending messages on top; then, after a spell of fair
   delivery in which the requests that hang stay hanging, every tab must be caught up and show the
@@ -532,6 +533,10 @@ structure Stats where
   errorPages : Nat := 0
   /-- Responses that reached their tab a second time. -/
   repeated : Nat := 0
+  /-- Requests that followed a `sync` response at once, and `sync` responses that carried entries
+  of which their tab had every one. -/
+  followed : Nat := 0
+  known : Nat := 0
   /-- Requests that stalled on their way to the room; requests the tabs gave up; stalled requests
   that moved on and were answered after their tab had given a request up. -/
   stalled : Nat := 0
@@ -580,8 +585,20 @@ def feed (w : World) (st : Stats) (i : Nat) (msg : Together.Msg) : World × Stat
   let gave := match msg with
     | .tick => m'.errors - m.errors
     | _ => 0
-  let st := { st with views := st.views + 1, requests := st.requests + (toServer.size - w.toServer.size),
-                      gaveUp := st.gaveUp + gave }
+  let asked := toServer.size - w.toServer.size
+  let st := { st with views := st.views + 1, requests := st.requests + asked, gaveUp := st.gaveUp + gave }
+  -- a request follows a sync response at once exactly when the response brought the tab entries
+  -- it did not have (a tab that is paused, or whose log is lost, asks nothing)
+  let news := m'.client.seen > m.client.seen
+  let st := match msg with
+    | .synced r =>
+      let known := match (if r.ok then Proto.decodeReply r.body else none) with
+        | some rep => m.online && rep.epoch == m.epoch && !rep.entries.isEmpty && !news
+        | none => false
+      { st with followed := st.followed + asked, known := st.known + b2n known }.check
+        (asked == b2n (news && !m'.lost && !m'.paused))
+        s!"tab {i}: a request followed a response that brought nothing new, or none followed one that brought entries"
+    | _ => st
   let w := { w with tabs := w.tabs.set! i m', sent, toServer, gaveUp := w.gaveUp.modify i (· + gave) }
   (w, (st.check (okB (Together.app.shown m')) s!"tab {i} shows an invalid sheet").check
         (w.unanswered i ≤ 1 + w.gaveUp[i]! + w.echoed[i]!)
@@ -804,6 +821,8 @@ def Stats.exercised (st : Stats) : List (String × Nat) :=
   [("ops accepted", st.accepted), ("ops sent again and ignored", st.ignored),
    ("requests that failed on the way", st.failedBefore), ("responses lost after the room acted", st.lostAfter),
    ("responses that arrived twice", st.repeated),
+   ("requests that followed a response with new entries", st.followed),
+   ("responses with entries their tab already had", st.known),
    ("error pages", st.errorPages), ("requests that stalled", st.stalled), ("requests given up", st.gaveUp),
    ("stalled requests answered after their tab had given one up", st.late),
    ("replays over other tabs' entries", st.replays), ("failed requests counted by the tabs", st.errors),
@@ -815,6 +834,7 @@ def Stats.report (st : Stats) : IO Unit := do
   IO.println s!"  {st.worlds} rooms of 5 tabs, {st.steps} steps, {st.acts} clicks, {st.requests} requests, {st.logTotal} log entries"
   IO.println s!"  ops accepted {st.accepted}, sent again and ignored {st.ignored}; requests failed on the way {st.failedBefore}, responses lost {st.lostAfter}, arrived twice {st.repeated}, error pages {st.errorPages}"
   IO.println s!"  requests stalled {st.stalled}; the tabs gave up {st.gaveUp} requests; {st.late} stalled requests were answered after their tab had given one up"
+  IO.println s!"  {st.followed} requests followed a response at once, each one a response that brought its tab new entries; {st.known} responses carried only entries their tab already had"
   IO.println s!"  the rogue id: {st.rogueRequests} requests of its own making, {st.rogueEntries} log entries"
   IO.println s!"  refused, with the room unchanged: {st.forged} under a tab's id without its secret, {st.otherEpoch} for another epoch, {st.garbage} that are not requests"
   IO.println s!"  the tabs counted {st.syncs} replies applied, {st.replays} replays over other tabs' entries, {st.errors} failed requests"
@@ -1205,7 +1225,7 @@ def longOffline : IO Unit := do
   let (r, other, _) ← tell Together.app lim r other (.ui (.take 3))
   let (r, m, urls) ← tell Together.app lim r m (.online true)
   let syncs := (urls.filter (· == "sync")).size
-  expect (syncs ≥ 3) s!"it takes several requests ({syncs})"
+  expectEq syncs 4 "back online, three requests in a row carry the queue (200 messages at most each), and one more follows the last news"
   expectEq (m.status.pending, m.status.full, m.status.errors, m.client.seen) (0, false, 0, Sync.maxPending + 1) "every queued click is confirmed, and no request failed"
   expect ((r.seq.log.toList.filter (·.1 == 1)).map (·.2) == texts.take Sync.maxPending) "the log holds the queued messages, once and in order"
   expect ((Together.app.shown m).seats == (replay r.seq.log.toList).seats) "it shows the replay of the log"
@@ -1214,7 +1234,7 @@ def longOffline : IO Unit := do
   -- with room in the queue again, a click is taken
   let (r, m, _) ← tell Together.app lim r m (.ui .clear)
   expect (r.seq.log.toList.getLast? == some (1, "c") && m.status.pending == 0 && (Together.app.shown m).seats.isEmpty) "with room in the queue again, a click is taken"
-  IO.println s!"long offline: ok (1,100 pending messages reached the log in {trips} requests; the program kept {Sync.maxPending} of 1,100 clicks and sent them in {syncs} requests)"
+  IO.println s!"long offline: ok (1,100 pending messages reached the log in {trips} requests; the program kept {Sync.maxPending} of 1,100 clicks and had them confirmed after {syncs} requests in a row)"
 
 /-- A second shared app, whose messages are arbitrary text: a board of (sender, text) lines. -/
 def board : Shared (List (Nat × String)) String Unit String :=
@@ -1277,7 +1297,8 @@ def contract : IO Unit := do
   let (r, m, urls) ← tell twice lim r m (.ui "")
   expect (urls.isEmpty && m.loc == ("hello", 3) && m.status.pending == 0) s!"a UI message that stays in the tab starts no request ({urls})"
   let (r, m, urls) ← tell twice lim r m (.ui "c")
-  expect (urls.toList == ["sync"] && r.seq.log.size == 6 && m.status.pending == 0) s!"one that sends shared messages starts the request for them ({urls})"
+  expect (urls.toList == ["sync", "sync"] && r.seq.log.size == 6 && m.status.pending == 0)
+    s!"one that sends shared messages starts the request for them, and the reply that brings them back is followed by one more ({urls})"
   -- at the bound of the queue the messages of one event are taken one by one: here the first of two
   let (r, m, _) ← tell twice lim r m (.online false)
   let m := { m with client := (List.replicate (Sync.maxPending - 1) "x").foldl Client.act m.client }
@@ -1303,6 +1324,25 @@ def ticks (n : Nat) (m : Prog.Tab) : Prog.Tab × List String := Id.run do
     m := m'
     urls := urls ++ asks cmd
   return (m, urls)
+
+/-- `n` ticks of a tab whose every request is answered at once, each with `r`: how many requests
+each tick led to, the ones that followed an answer included (cut off at 50). -/
+def repeating (r : Response) (n : Nat) (m : Prog.Tab) : List Nat := Id.run do
+  let mut m := m
+  let mut counts := []
+  for _ in [0:n] do
+    let (m', cmd) := Together.program.update .tick m
+    m := m'
+    let mut asked := (asks cmd).length
+    let mut waiting := asked
+    for _ in [0:50] do
+      if waiting == 0 then break
+      let (m', cmd) := Together.program.update (.synced r) m
+      m := m'
+      waiting := waiting - 1 + (asks cmd).length
+      asked := asked + (asks cmd).length
+    counts := counts ++ [asked]
+  return counts
 
 open Prog in
 /-- Two tabs through the real program and the room, by hand. -/
@@ -1341,8 +1381,12 @@ def scenarios : IO Unit := do
   expectEq (w.tabs.map fun m => (Together.app.shown m).render).toList [sheet, sheet]
     "caught up with nothing pending, both tabs show the replay of the log"
   expectEq (w.tabs.map (·.status.replays)).toList.sum 1 "the tab whose take came second counts one replay over the other's entry"
+  -- the first tab got the second take in a reply of its own and asked again at once: that request
+  -- is answered with nothing, and then no tab waits for a request
+  expect (w.tabs[0]!.busy && !w.tabs[1]!.busy && w.toServer.size == 1) "the tab that got the other's take last has asked again"
+  let (w, st, _) := settle w st
   let m := w.tabs[0]!
-  expect (!m.busy && m.status.pending == 0 && m.status.id == some 1) "caught up, the first tab waits for no request"
+  expect (!m.busy && m.status.pending == 0 && m.status.id == some 1 && w.toServer.isEmpty) "caught up, the first tab waits for no request"
   -- the times docs/SYNC.md states: a tick a second, ten seconds for an answer, three minutes without input
   expectEq (Sync.pollMs, Sync.giveUpMs, Sync.idleMs) (1000, 10000, 180000) "the tab's times are the documented ones"
   let reply (start : Nat) (entries : List (Nat × String)) (epoch : Nat := 77) := ok (Proto.encodeReply { epoch, start, entries })
@@ -1356,24 +1400,60 @@ def scenarios : IO Unit := do
   let (m2, cmd) := Together.program.update (.ui (.take 1)) m1
   expect ((asks cmd).isEmpty && m2.status.pending == 2) "while a request is in flight, a click starts no second one"
   expect (ticks 3 m2).2.isEmpty "nor does a tick"
-  -- its reply brings the first message back, and one is still pending: the next request follows
-  -- at once, with what is pending
-  let (_, cmd) := Together.program.update (.synced (reply m.client.seen [(1, "l")])) m2
-  expectEq (said cmd) [("sync", some (m.client.seen + 1, m.client.acked + 1, ["t 1"]))]
-    "a reply with entries is followed at once by the request for what is still pending"
-  -- no request in a loop: a reply with nothing is followed by none, even with messages pending,
-  -- and nothing but the next tick sends them
-  let (m', cmd) := Together.program.update (.synced (reply m.client.seen [])) m2
-  expect ((asks cmd).isEmpty && !m'.busy && m'.status.pending == 2) "a reply with nothing is not followed by a request, even with messages pending"
-  expect (asks (Together.program.update (.ui .resume) m').2).isEmpty "nor does a UI message that stays in the tab send them"
-  expectEq (ticks 1 m').2 ["sync"] "the next tick sends them"
-  -- a reply with entries is followed by none when nothing is pending
-  let (m', cmd) := Together.program.update (.synced (reply m.client.seen [(2, "l")])) (ticks 1 m).1
-  expect ((asks cmd).isEmpty && !m'.busy && m'.client.seen == m.client.seen + 1) "a reply with entries is not followed by a request when nothing is pending"
-  -- nor is a request that failed, or one answered with an error page, asked again at once
+  -- When a request follows a response at once: if and only if the response brought the tab log
+  -- entries it did not have. Each response below goes to a tab with nothing pending (`m0`, whose
+  -- request a tick started) and to the tab with two messages pending (`m2`).
+  let seen := m.client.seen
+  let log := w.srv.room.seq.log.toList
+  let m0 := (ticks 1 m).1
+  let next (r : Response) : List String × List String :=
+    (asks (Together.program.update (.synced r) m0).2, asks (Together.program.update (.synced r) m2).2)
+  for (what, r) in [("a reply with one new entry", reply seen [(2, "l")]),
+      ("a reply from the start of the log that goes one entry beyond what the tab has", reply 0 (log ++ [(2, "l")]))] do
+    expectEq (next r) (["sync"], ["sync"]) s!"{what} is followed by a request at once, with and without messages pending"
+  for (what, r) in [("a reply with nothing", reply seen []),
+      ("a reply with the entries the tab has", reply 0 log),
+      ("a reply with the last entry the tab has", reply (seen - 1) (log.drop (seen - 1))),
+      ("a reply that leaves a gap", reply (seen + 1) [(2, "l")]),
+      ("a request that failed", failure 0),
+      ("a refusal", failure 403 "unknown id or wrong secret"),
+      ("a server error with a reply for a body", { reply seen [(2, "l")] with ok := false, status := 500 }),
+      ("an error page", ok "<html>502 Bad Gateway</html>")] do
+    expectEq (next r) ([], []) s!"{what} is not followed by a request, with or without messages pending"
+  -- the request that follows says where the tab is now and carries what is still pending: here
+  -- the reply confirmed the first of two messages
+  let (_, cmd) := Together.program.update (.synced (reply seen [(1, "l")])) m2
+  expectEq (said cmd) [("sync", some (seen + 1, m.client.acked + 1, ["t 1"]))]
+    "a reply that confirms the first of two messages is followed at once by the request for the second"
+  let (news, cmd) := Together.program.update (.synced (reply seen [(2, "l")])) m0
+  expectEq (said cmd) [("sync", some (seen + 1, m.client.acked, []))] "with nothing pending, the request after news asks for the log from where the tab is now"
+  -- the same reply once more, as when a response arrives twice: the tab has its entry by now
+  let (dup, cmd) := Together.program.update (.synced (reply seen [(2, "l")])) news
+  expect ((asks cmd).isEmpty && !dup.busy && dup.client.seen == seen + 1) "the same reply a second time is followed by no request"
+  -- a reply with nothing leaves what is pending to the next tick, and to nothing else
+  let (waiting, cmd) := Together.program.update (.synced (reply seen [])) m2
+  expect ((asks cmd).isEmpty && !waiting.busy && waiting.status.pending == 2) "after a reply with nothing the tab waits for no request, with two messages pending"
+  expect (asks (Together.program.update (.ui .resume) waiting).2).isEmpty "a UI message that stays in the tab does not send them"
+  expectEq (ticks 1 waiting).2 ["sync"] "the next tick sends them"
+  -- a tab that is several replies behind catches up with no tick in between: a new tab on a log
+  -- of 43 entries, in a room whose replies carry 8 at most
+  let short : Limits := { maxReply := 8 }
+  let (filled, _) := ({ epoch := 5 } : Room).join short 1
+  let (filled, _) := filled.sync short (Proto.encodeRequest { epoch := 5, id := 1, secret := 1, start := 0, firstSeq := 0, msgs := List.replicate 43 "l" })
+  let (fresh, cmd) := Together.program.init ""
+  let (_, fresh, urls) ← drive Together.app short filled fresh cmd
+  expectEq (fresh.client.seen, urls.toList) (43, "join" :: List.replicate 7 "sync")
+    "a new tab reads a log of 43 entries in six replies in a row, and asks once more"
+  -- a server that answers every request with the same reply, entries and all: only its first
+  -- answer is news. It is asked once more after that one, and from then on once per tick, whether
+  -- the tab has messages pending or not
+  for tab in [m, waiting] do
+    expectEq (repeating (reply seen [(2, "t 1"), (2, "l")]) 20 tab) (2 :: List.replicate 19 1)
+      s!"a server that repeats one reply with entries is asked once per tick after its first answer ({tab.status.pending} pending)"
+  -- a request that failed, or one answered with an error page, is counted, and no longer in flight
   for bad in [failure 0, failure 500 "busy", ok "<html>502 Bad Gateway</html>"] do
-    let (m', cmd) := Together.program.update (.synced bad) m2
-    expect ((asks cmd).isEmpty && !m'.busy && m'.errors == m.errors + 1) s!"a request answered {bad.status} {bad.body.quote} is not asked again at once"
+    let (m', _) := Together.program.update (.synced bad) m2
+    expect (!m'.busy && m'.errors == m.errors + 1) s!"a request answered {bad.status} {bad.body.quote} is counted as failed, and the tab waits for it no longer"
   -- a UI message that stays in the tab starts no request
   expect (asks (Together.program.update (.ui .resume) m).2).isEmpty "a UI message that stays in the tab starts no request"
   -- the status says what the switch says, and counts what the tab has received
@@ -1419,9 +1499,10 @@ def scenarios : IO Unit := do
   -- the tab recovers: the answer to the second request confirms the message, and the answer to
   -- the one it gave up, if it arrives after all, is taken like any other reply
   let (done, cmd) := Together.program.update (.synced (reply m.client.seen [(1, "l")])) again
-  expect (done.status.pending == 0 && !done.busy && (asks cmd).isEmpty && done.client.seen == m.client.seen + 1) "the answer to the new request confirms the message"
-  let (late, _) := Together.program.update (.synced (reply m.client.seen [(1, "l")])) done
-  expect (late.client.seen == done.client.seen && late.status.pending == 0 && late.errors == done.errors) "an answer to the request it gave up changes nothing after that"
+  expect (done.status.pending == 0 && asks cmd == ["sync"] && done.client.seen == m.client.seen + 1) "the answer to the new request confirms the message, and is followed by a request like any news"
+  let (late, cmd) := Together.program.update (.synced (reply m.client.seen [(1, "l")])) done
+  expect (late.client.seen == done.client.seen && late.status.pending == 0 && late.errors == done.errors && (asks cmd).isEmpty)
+    "an answer to the request it gave up changes nothing after that, and is followed by no request"
   let (late, _) := Together.program.update (.synced (reply m.client.seen [(1, "l")])) again
   expect (late.client.seen == m.client.seen + 1 && late.status.pending == 0 && late.errors == again.errors) "and is taken like any other reply when it arrives first"
   -- the clock starts with the request however long ago the last one was issued: after fifty ticks
@@ -1456,9 +1537,9 @@ def scenarios : IO Unit := do
   let (paused, cmd) := Together.program.update .tick quiet
   expect (paused.status.paused && !ticking paused && (asks cmd).isEmpty) s!"after {Sync.idleMs / 1000} s without input the tab is paused and its timer stops"
   -- a paused tab issues nothing until the next input: not at a tick that still arrives, and not
-  -- after a reply that brings entries while it has a message pending
+  -- after a reply that brings it a new entry
   expect (ticks 5 paused).2.isEmpty "a paused tab issues nothing at a tick"
-  let (p', cmd) := Together.program.update (.synced (reply paused.client.seen [(2, "l")])) { paused with busy := true, client := paused.client.act "l" }
+  let (p', cmd) := Together.program.update (.synced (reply paused.client.seen [(2, "l")])) { paused with busy := true }
   expect ((asks cmd).isEmpty && p'.client.seen == m.client.seen + 1 && p'.status.paused) "what still arrives is applied, and nothing is asked"
   let (resumed, cmd) := Together.program.update (.ui .resume) paused
   expectEq (asks cmd) ["sync"] "the next input resumes it: it asks at once"
@@ -1474,7 +1555,7 @@ def scenarios : IO Unit := do
   -- told that its epoch is over, a tab gives the log up; from then on it asks nothing, whatever comes
   let (gone, cmd) := Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) m1
   expect (gone.status.lost && !gone.busy && (asks cmd).isEmpty && !ticking gone) "told that its epoch is over, a tab gives the log up and stops its timer"
-  for msg in [(.ui .resume : Together.Msg), .ui .leave, .online true, .tick] do
+  for msg in [(.ui .resume : Together.Msg), .ui .leave, .online true, .tick, .synced (reply seen [(2, "l")])] do
     expect (asks (Together.program.update msg gone).2).isEmpty "a tab whose log is gone starts no request"
   -- the sheet's view says that the sheet is gone, and disables every button (a tab in use has some to click)
   expect (occurrences (Together.program.view gone).render "This sheet is gone" == 1 && allDisabled gone && !allDisabled m1)
@@ -1519,15 +1600,18 @@ def runtime : IO Unit := do
   let answer (pfx body : String) : IO Unit := do r.inst.callback (← lastCb r pfx) true s!"200\n{body}"
   step "joined" (.joined (Prog.ok "1 5 77")) (answer "fetch cb=" "1 5 77")
   expectEq (← asked) ["join", "sync"] "a joined tab asks for the log at once"
-  let nothing := Proto.encodeReply { epoch := 77, start := 0, entries := [] }
-  step "an empty log" (.synced (Prog.ok nothing)) (answer "fetch cb=" nothing)
+  let nothing (start : Nat) := Proto.encodeReply { epoch := 77, start, entries := [] }
+  step "an empty log" (.synced (Prog.ok (nothing 0))) (answer "fetch cb=" (nothing 0))
   expectEq (← asked) ["join", "sync"] "an answer with nothing is followed by no request"
   step "a click shows at once" (.ui (.take 0)) (r.click "id" "take-0")
   expectEq (← asked) ["join", "sync", "sync"] "and is sent at once"
   let reply := Proto.encodeReply { epoch := 77, start := 0, entries := [(1, "t 0")] }
   step "confirmed" (.synced (Prog.ok reply)) (answer "fetch cb=" reply)
+  expectEq (← asked) ["join", "sync", "sync", "sync"] "an answer with a new entry is followed by a request at once"
+  step "nothing more" (.synced (Prog.ok (nothing 1))) (answer "fetch cb=" (nothing 1))
+  expectEq (← asked) ["join", "sync", "sync", "sync"] "and the answer to that one, with nothing, by none"
   step "a tick" .tick (do r.inst.callback (← lastCb r "interval ") true "")
-  expectEq (← asked) ["join", "sync", "sync", "sync"] "a tick asks again"
+  expectEq (← asked) ["join", "sync", "sync", "sync", "sync"] "a tick asks again"
   expectEq ((Together.app.shown (← model.get)).render, (← model.get).status.pending) ("0: 1; 1: ; 2: ; 3: ", 0) "Visitor 1 holds the Door seat"
   IO.println "runtime: ok"
 
