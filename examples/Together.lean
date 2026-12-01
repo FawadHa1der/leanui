@@ -73,9 +73,12 @@ def enc : Msg → String
   | .leave => "l"
   | .clear => "c"
 
+/-- A shift number of more than three digits is not read: there are few shifts, a take in a shift
+that does not exist does nothing anyway, and a long number would cost every tab that replays the
+entry the time to read it. -/
 def dec (s : String) : Option Msg :=
   match s.splitOn " " with
-  | ["t", k] => k.toNat?.map .take
+  | ["t", k] => if k.length ≤ 3 then k.toNat?.map .take else none
   | ["l"] => some .leave
   | ["c"] => some .clear
   | _ => none

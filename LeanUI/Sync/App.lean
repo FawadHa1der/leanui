@@ -22,7 +22,8 @@ the page's flags:
   the log grows or after a time of its choosing, and it sends its own messages with a second
   request (`sync`) as soon as there are any. Replies may then overlap and arrive in any order,
   which `Client.receive` takes;
-* plain polling, with the flags `"poll"`: one `sync` request every `pollMs`.
+* plain polling, with the flags `"poll"`: one `sync` request at every tick of the timer
+  (`pollMs`), and one at once for a shared message of the tab's user.
 
 Long poll keeps a connection busy per tab. A browser opens only about six connections to one
 host over HTTP/1.1, so with six or more tabs of one browser on such a server, a tab's own request
@@ -30,10 +31,13 @@ has to wait for another tab's waiting request to end: up to the server's waiting
 seconds by default; `docs/SYNC.md` has a measurement). Plain polling does not have that limit,
 and neither should a server that speaks HTTP/2 to the browser (not measured).
 
-**No request in a loop.** A request is issued right after a reply only if that reply carried log
-entries, or if it was the waiting request and the timer has ticked since it was issued (so the
-server did hold it). Otherwise the tab waits for the next tick. So a server that answers at once
-with nothing, or with an error, is asked again at the pace of the timer.
+**No request in a loop.** A request follows a `sync` or `wait` reply at once only if that reply
+carried log entries, or if it was the waiting request and the timer has ticked since it was
+issued (so the server did hold it). Otherwise the next request waits for a tick of the timer or
+for the user: a shared message is sent at once, and the offline switch and the input that resumes
+a paused tab start what should be in flight. A UI message that stays in the tab starts no
+request. So a server that answers at once with nothing, or with an error, is asked again at the
+pace of the timer, and once more for each of those inputs.
 
 **A request with no answer is given up.** The tab counts the timer ticks since it issued a
 request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
@@ -50,7 +54,9 @@ back, is not issued again. The next input (any UI message, or the offline switch
 **The queue of unconfirmed messages is bounded.** A tab keeps at most `maxPending` of them. While
 the queue is full, shared messages are not queued (`Status.full`, for a view to show and to
 disable its controls); there is room again as soon as the log confirms some. A message longer
-than `Proto.maxMsgBytes` is never queued: it could not be sent.
+than `Proto.maxMsgBytes` is never queued: it could not be sent. The shared messages of one UI
+message are taken one by one, so at the bound only the first ones are queued, and one that is too
+long is left out alone.
 
 **Lost.** When the server answers that the tab's epoch is over (the server was restarted, or the
 room started over at one of its limits), the tab stops for good and says so (`Status.lost`): its
@@ -218,8 +224,8 @@ brought log entries. -/
 def onReply (wire : Machine σ String) (r : Response) (m : Model σ L) : Model σ L × Bool :=
   -- with the switch off the tab is offline: a reply that still arrives is dropped
   if !m.online then (m, false)
-  -- 409: this tab's epoch is over
-  else if r.status == 409 then ({ m with lost := true }, false)
+  -- this tab's epoch is over
+  else if r.status == Proto.goneStatus then ({ m with lost := true }, false)
   else match (if r.ok then Proto.decodeReply r.body else none) with
     -- a failed request, or a body that is not a reply: the next tick asks again
     | none => ({ m with errors := m.errors + 1 }, false)
@@ -236,7 +242,8 @@ def onReply (wire : Machine σ String) (r : Response) (m : Model σ L) : Model �
 def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L × Cmd (Msg ι)
   | .ui x, m =>
     let (loc, shared) := app.update x m.loc (app.shown m)
-    -- input from the user: the tab is not idle
+    -- input from the user: the tab is not idle, and resumes if it was paused
+    let resumes := m.paused
     let m := { m with loc, idle := 0 }
     -- without an id, or once the log is lost, nothing shared can be done (views disable their
     -- controls then): the tab would show a change that can never reach a log. Nor is a message
@@ -244,7 +251,10 @@ def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L
     let texts := if !m.joined || m.lost then []
       else ((shared.map app.codec.enc).filter (·.utf8ByteSize ≤ Proto.maxMsgBytes)).take
         (maxPending - m.client.pending.length)
-    kick { m with client := texts.foldl Client.act m.client }
+    let m := { m with client := texts.foldl Client.act m.client }
+    -- a tab that resumes starts whatever should be in flight; otherwise a UI message starts a
+    -- request only to send what it queued, and one that stays in the tab starts none
+    if resumes then kick m else if texts.isEmpty then (m, .none) else request m
   | .online b, m => kick { m with online := b, idle := 0 }
   | .tick, m => kick (giveUp { m with idle := m.idle + 1, asked := m.asked + 1, waited := m.waited + 1 })
   | .joined r, m =>

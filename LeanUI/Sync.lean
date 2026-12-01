@@ -46,7 +46,9 @@ everything a server decides about a request (who a tab is, epochs, limits) as pu
 `LeanUI.Server.Sync` is the HTTP route around those.
 
 This module imports nothing (`Init` only). The definitions are small and over lists, because the
-proofs are about exactly these definitions and tabs run exactly this code.
+proofs are about exactly these definitions. Tabs run `Machine` and `Client` as defined here.
+`Server` and `Client.outbox` are the specification: nothing runs them, and what does run in their
+place (`Sequencer` on a server, `Proto.request` in a tab) is proved against them.
 -/
 @[expose] public section
 namespace LeanUI.Sync

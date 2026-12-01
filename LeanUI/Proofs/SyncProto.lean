@@ -16,11 +16,14 @@ Theorems about `LeanUI.Sync.Proto`, the format both the tab and the sequencer us
   with a line break stays one message.
 * `Proto.request_ops_prefix`: the ops of the request a tab builds are a prefix of the tab's
   `Client.outbox`: its own id, its oldest pending messages, numbered from `acked`.
+* `Proto.request_fits`: that request carries at most `maxMsgs` messages and at most `maxMsgBytes`
+  bytes of them, which are the defaults of a room's limits of the same names.
 
-These are statements about the two functions on strings. Not covered: bodies that no encoder
+These are statements about the functions of the format. Not covered: bodies that no encoder
 wrote (the decoders are total, and what they make of such a body is not specified here), that
-the request the program sends fits the limits of the server it talks to (`tests/Sync.lean`
-checks that for the defaults), and that the text arrives unchanged.
+the body of the request the program sends is within the `maxBytes` of the server it talks to
+(`tests/Sync.lean` checks the largest ones against the default), and that the text arrives
+unchanged.
 
 No `sorry`, standard axioms only: the `#guard_msgs` blocks at the end check that on every
 `lake build` for each theorem named above.
@@ -183,9 +186,8 @@ theorem decodeReply_encodeReply (r : Reply) : decodeReply (encodeReply r) = some
 
 /-! ## The request a tab builds -/
 
-theorem fitting_eq_take (n budget : Nat) (ms : List String) (acc : Array String) :
-    ∃ k, fitting n budget ms acc = acc.toList ++ ms.take k := by
-  induction ms generalizing n budget acc with
+theorem fitting_eq_take (n budget : Nat) (ms : List String) : ∃ k, fitting n budget ms = ms.take k := by
+  induction ms generalizing n budget with
   | nil => exact ⟨0, by cases n <;> simp [fitting]⟩
   | cons m rest ih =>
     cases n with
@@ -193,20 +195,41 @@ theorem fitting_eq_take (n budget : Nat) (ms : List String) (acc : Array String)
     | succ n =>
       rw [fitting]
       split
-      · obtain ⟨k, hk⟩ := ih n (budget - m.utf8ByteSize) (acc.push m)
+      · obtain ⟨k, hk⟩ := ih n (budget - m.utf8ByteSize)
         exact ⟨k + 1, by simp [hk]⟩
       · exact ⟨0, by simp⟩
+
+theorem fitting_fits (n budget : Nat) (ms : List String) :
+    (fitting n budget ms).length ≤ n ∧ bytes (fitting n budget ms) ≤ budget := by
+  induction ms generalizing n budget with
+  | nil => cases n <;> simp [fitting, bytes]
+  | cons m rest ih =>
+    cases n with
+    | zero => simp [fitting, bytes]
+    | succ n =>
+      rw [fitting]
+      split
+      · obtain ⟨h1, h2⟩ := ih n (budget - m.utf8ByteSize)
+        simp only [bytes, List.length_cons, List.map_cons, List.sum_cons] at h2 ⊢
+        omega
+      · simp [bytes]
 
 /-- **A request carries a prefix of the outbox**: the ops of the request a tab builds are the
 first ops the tab has to send (`Client.outbox`), under its own id and numbered from `acked`. -/
 theorem request_ops_prefix {σ : Type} (epoch secret : Nat) (c : Client σ String) :
     (request epoch secret c).ops <+: c.outbox := by
-  obtain ⟨k, hk⟩ := fitting_eq_take maxMsgs maxMsgBytes c.pending #[]
+  obtain ⟨k, hk⟩ := fitting_eq_take maxMsgs maxMsgBytes c.pending
   simp only [Request.ops, request, hk, Client.outbox]
-  rw [List.nil_append]
   refine List.IsPrefix.map _ ?_
   conv => rhs; rw [← List.take_append_drop k c.pending, List.zipIdx_append]
   exact List.prefix_append _ _
+
+/-- **A request a tab builds is within the tab's two bounds**: at most `maxMsgs` messages, and at
+most `maxMsgBytes` bytes of them (as UTF-8, before escaping). These are the defaults of a room's
+limits of the same names, so its gate does not refuse the request for either. -/
+theorem request_fits {σ : Type} (epoch secret : Nat) (c : Client σ String) :
+    (request epoch secret c).msgs.length ≤ maxMsgs ∧ bytes (request epoch secret c).msgs ≤ maxMsgBytes :=
+  fitting_fits maxMsgs maxMsgBytes c.pending
 
 /-! ## Axiom audit (checked on every build) -/
 
@@ -224,5 +247,7 @@ theorem request_ops_prefix {σ : Type} (epoch secret : Nat) (c : Client σ Strin
 #guard_msgs in #print axioms decodeReply_encodeReply
 /-- info: 'LeanUI.Sync.Proto.request_ops_prefix' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms request_ops_prefix
+/-- info: 'LeanUI.Sync.Proto.request_fits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms request_fits
 
 end LeanUI.Sync.Proto

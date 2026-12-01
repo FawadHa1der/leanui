@@ -22,12 +22,14 @@ message is, and a message with a line break stays one message.
 
 `epoch` names one life of the log. A sequencer that lost its log, or started it over, answers
 under another epoch and refuses requests made for the old one, so a tab of the old log cannot put
-messages into the new one.
+messages into the new one. It refuses them with the status `goneStatus`, the one status a tab
+acts on; the statuses of all answers are `Answer.status` in `LeanUI.Sync.Room`.
 
 **Proved** (`LeanUI.Proofs.SyncProto`): decoding what was encoded gives it back, for every join
 reply, every request and every reply, whatever text the messages hold (`decodeJoin_encodeJoin`,
 `decodeRequest_encodeRequest`, `decodeReply_encodeReply`); and a request built from a tab
-(`request`) carries a prefix of that tab's `Client.outbox`.
+(`request`) carries a prefix of that tab's `Client.outbox` (`request_ops_prefix`), of at most
+`maxMsgs` messages and `maxMsgBytes` bytes (`request_fits`).
 
 **Not proved**: anything about a body that no encoder wrote. The decoders refuse what they
 cannot read whole; numbers are read with `String.toNat?`, which also takes `07` and `1_0`. What a
@@ -99,6 +101,10 @@ def maxMsgs : Nat := 200
 message a tab queues may be longer than this: it could never be sent. -/
 def maxMsgBytes : Nat := 1000
 
+/-- The HTTP status that tells a tab that the epoch of its request is over: the one status a tab
+acts on (it gives its log up for lost). -/
+def goneStatus : Nat := 409
+
 /-- A sync request. -/
 structure Request where
   epoch : Nat
@@ -117,13 +123,13 @@ structure Request where
 def Request.ops (q : Request) : List (Op String) :=
   q.msgs.zipIdx.map fun (m, k) => { client := q.id, seq := q.firstSeq + k, msg := m }
 
-/-- The longest prefix of `ms` with at most `n` messages and at most `budget` bytes. It collects
-into `acc`: a recursion as deep as the prefix is long could exhaust the stack of a browser tab. -/
-def fitting (n budget : Nat) (ms : List String) (acc : Array String := #[]) : List String :=
-  match n, ms with
-  | n + 1, m :: rest =>
-    if m.utf8ByteSize ≤ budget then fitting n (budget - m.utf8ByteSize) rest (acc.push m) else acc.toList
-  | _, _ => acc.toList
+/-- The bytes of messages together (as UTF-8, before escaping). -/
+def bytes (ms : List String) : Nat := (ms.map (·.utf8ByteSize)).sum
+
+/-- The longest prefix of `ms` with at most `n` messages and at most `budget` bytes. -/
+def fitting : Nat → Nat → List String → List String
+  | n + 1, budget, m :: rest => if m.utf8ByteSize ≤ budget then m :: fitting n (budget - m.utf8ByteSize) rest else []
+  | _, _, _ => []
 
 /-- The request a tab makes: where it is, and its oldest pending messages, as many as fit in
 `maxMsgs` and `maxMsgBytes`. So a tab that was offline for long catches up over several round

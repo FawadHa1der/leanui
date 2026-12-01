@@ -14,8 +14,9 @@ of what each user did. A schedule is any list of events (`Ev`):
 * `act i m`: user `i` does `m`; it shows on `i`'s screen at once;
 * `deliver i k`: the network hands the sequencer the op with id `i`, sequence number `k` and the
   `k`-th message user `i` did: any such op, any number of times, in any order. Never delivering
-  it is a schedule too. When id `i` is client `i`'s alone, these are exactly the ops client `i`
-  has to send (`Sys.Own.outbox_genuine`);
+  it is a schedule too. When id `i` is client `i`'s alone, every op client `i` has to send is one
+  of these (`Sys.Own.outbox_genuine`); so are the ops that are confirmed and no longer in its
+  outbox;
 * `reply i start n`: client `i` receives entries `start, …, start + n - 1` of the log: any slice,
   at any time. A reply computed from an earlier, shorter log is such a slice (`stale_slice`), so
   stale, overlapping, repeated and reordered replies are schedules;
@@ -59,9 +60,10 @@ whatever is injected under the other ids:
 whatever it carries, leaves every other id's entries as they were. So a tab cannot act as another
 tab by what it submits under its own id. That an op under id `i` really comes from tab `i` is
 the hypothesis `OwnId i`. In a deployment that is the server's check of the tab's secret
-(`LeanUI.Sync.Room`; `LeanUI.Proofs.SyncRoom` proves that a request without the secret of id `i`
-leaves the entries under id `i` alone), together with the secret staying secret, which no proof
-covers.
+(`LeanUI.Sync.Room`; `LeanUI.Proofs.SyncRoom` proves that nothing is recorded under an id before
+it is given out, and that, for as long as the epoch lasts, a request without the secret of id `i`
+leaves the entries under id `i` as they are), together with the secret staying secret, which no
+proof covers.
 
 `Machine.run_inv` is the induction every app's rule needs: a property that holds at `init` and
 that every step keeps holds after every list of entries.
@@ -283,9 +285,10 @@ inductive Ev (μ : Type) where
   | act (i : Nat) (m : μ)
   /-- The network hands the sequencer the op with id `i`, sequence number `k` and the `k`-th
   message user `i` did (if there is one): any such op, any number of times, in any order. Never
-  delivering it is a schedule too. With `OwnId i`, these are the ops client `i` has to send
-  (`Sys.Own.outbox_genuine`); in a schedule that also injects ops under id `i`, the event still
-  delivers this op, which client `i` may then hold under another number. -/
+  delivering it is a schedule too. With `OwnId i`, every op client `i` has to send is one of
+  these (`Sys.Own.outbox_genuine`), and so are the ops that are confirmed already; in a schedule
+  that also injects ops under id `i`, the event still delivers this op, which client `i` may then
+  hold under another number. -/
   | deliver (i k : Nat)
   /-- Client `i` receives entries `start, …, start + n - 1` of the log. A reply computed from an
   earlier log is such a slice of the current one (`stale_slice`). -/

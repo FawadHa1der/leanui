@@ -83,6 +83,15 @@ theorem kick_client (m : Model σ L) : (kick (ι := ι) m).1.client = m.client :
 
 theorem giveUp_client (m : Model σ L) : (giveUp m).client = m.client := rfl
 
+/-- The three ends of a UI message: all of them leave the client as it is. -/
+theorem ui_client (resumes : Bool) (texts : List String) (m : Model σ L) :
+    (if resumes then kick (ι := ι) m else if texts.isEmpty then (m, .none) else request m).1.client = m.client := by
+  split
+  · exact kick_client m
+  · split
+    · rfl
+    · exact request_client m
+
 theorem foldl_act_isReplay {wire : Machine σ String} (xs : List String) (c : Client σ String)
     (h : c.IsReplay wire) : (xs.foldl Client.act c).IsReplay wire := by
   induction xs generalizing c with
@@ -108,7 +117,7 @@ event, a tick, or a response with any status and any body. -/
 theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model σ L)
     (h : m.client.IsReplay app.wire) : (app.step x m).1.client.IsReplay app.wire := by
   cases x with
-  | ui u => simp only [Shared.step]; rw [kick_client]; exact foldl_act_isReplay _ _ h
+  | ui u => simp only [Shared.step]; rw [ui_client]; exact foldl_act_isReplay _ _ h
   | tick => simp only [Shared.step]; rw [kick_client, giveUp_client]; exact h
   | online b => simp only [Shared.step]; rw [kick_client]; exact h
   | joined r =>
@@ -203,7 +212,7 @@ theorem Shared.step_pending_le (app : Shared σ μ L ι) (x : Msg ι) (m : Model
   cases x with
   | ui u =>
     simp only [Shared.step]
-    rw [kick_client]
+    rw [ui_client]
     simp only [foldl_act_pending, List.length_append]
     split
     · simpa using h

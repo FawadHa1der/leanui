@@ -5,21 +5,25 @@ public import LeanUI.Proofs.SyncSequencer
 # The room, machine-checked
 
 Theorems about `LeanUI.Sync.Room`, the pure functions a server applies to its state. They are
-about those functions, for every state, every body and every limit. They are not about the HTTP
-route around them (`LeanUI.Server.Sync`), which is tested.
+about those functions, for every state, every body and every limit: what a function answers and
+what state it leaves. They are not about the HTTP route (`LeanUI.Server.Sync`), which applies
+`Room.step` and is tested; the status codes are the route's, and what a tab does with an answer
+is the wrapper's.
 
 **A request that is not admitted changes nothing.**
 
 * `Room.admit_ok_iff`, `Room.sync_error`: the gate admits a body exactly when it is within
-  `maxBytes`, decodes to a request with at most `maxMsgs` messages, for the room's epoch, with
-  the secret of its id; and for every other body the state after `Room.sync` is the state before.
+  `maxBytes`, decodes to a request with at most `maxMsgs` messages and at most `maxMsgBytes`
+  bytes of them, for the room's epoch, with the secret of its id; and for every other body the
+  state after `Room.sync` is the state before.
 * `Room.sync_refuses`: in particular, if the body is not a request, or is one for another epoch,
   or one whose id and secret this epoch did not give out, the state after `Room.sync` is the
   state before, and the answer is one of the four refusals.
 
 **An admitted request does what the model sequencer does.** `Room.model` is the model sequencer
 (`LeanUI.Sync.Server`) that holds the room's log, and `Room.Inv` is the room's invariant (its
-table of sequence numbers is right for its log, and it is within its limits).
+table of sequence numbers is right for its log, it is within its limits, and its log holds only
+what the gate lets in).
 
 * `Room.accept_eq_model`: for a room with the invariant and a request whose ops leave the log
   within `maxLog`, the log afterwards is the model's log after `Server.submit` of the request's
@@ -35,19 +39,22 @@ between them behave like the events of that model.
 
 **The secret.**
 
-* `Room.join_fresh`: within the limit, `join` gives the next id of the epoch, which no tab has
-  yet, with the given secret, and changes nothing else.
+* `Room.join_fresh`: within the limit, `join` gives the next id of the epoch (one more than the
+  number of ids given out), with the given secret, and changes nothing else. By `Room.inv_run`
+  the log holds nothing under that id.
 * `Room.step_spares`, `Room.run_spares`: a request that does not carry the secret of id `j`
-  leaves the entries under id `j` as they are, and leaves `j` its secret; so does every list of
-  such requests, for as long as the epoch lasts. This is what the model's hypothesis `OwnId`
+  either starts the room over, which drops every entry, or leaves the entries under id `j` as
+  they are and leaves `j` its secret; so every list of such requests leaves them as they are for
+  as long as the epoch lasts. With the line above, this is what the model's hypothesis `OwnId`
   comes to on a server: under id `j`, only requests that carry `j`'s secret write. That only tab
   `j` has that secret is outside these proofs (a random number that is not guessed, a transport
   that does not leak it).
 
 **At the limits.**
 
-* `Room.admit_tooLarge`: a body over `maxBytes`, or with more than `maxMsgs` messages, is
-  refused, so by `Room.sync_error` it changes nothing.
+* `Room.admit_tooLarge`: a body over `maxBytes`, or with more than `maxMsgs` messages, or with
+  more than `maxMsgBytes` bytes of messages, is refused, so by `Room.sync_error` it changes
+  nothing.
 * `Room.entries_le`: no answer carries more than `maxReply` entries.
 * `Room.sync_not_hold`: with `maxWaiting` requests held, no request is held: it is answered at
   once.
@@ -57,8 +64,9 @@ between them behave like the events of that model.
   room over instead, and is answered `gone`.
 * `Room.inv_run`: from a new room with `maxIds` at least 1, after every list of requests
   (`Room.Req`: joins, sync bodies of any content, resumes), the invariant holds: the log is
-  within `maxLog`, the ids within `maxIds`, the held requests within `maxWaiting`, and the table
-  is right.
+  within `maxLog`, the ids within `maxIds`, the held requests within `maxWaiting`, the table is
+  right, no entry is under an id that has not been given out, and no entry is longer than
+  `maxMsgBytes`.
 * `Room.epoch_le_run`: the epoch never goes down. With `Room.sync_refuses`: once a room has
   started over, a request made for an earlier epoch never changes it again.
 
@@ -79,7 +87,7 @@ theorem knows_iff (st : Room) (id secret : Nat) :
 theorem admit_ok_iff (lim : Limits) (st : Room) (body : String) (q : Proto.Request) :
     st.admit lim body = .ok q ↔
       body.utf8ByteSize ≤ lim.maxBytes ∧ Proto.decodeRequest body = some q ∧ q.msgs.length ≤ lim.maxMsgs ∧
-      q.epoch = st.epoch ∧ st.knows q.id q.secret = true := by
+      Proto.bytes q.msgs ≤ lim.maxMsgBytes ∧ q.epoch = st.epoch ∧ st.knows q.id q.secret = true := by
   unfold admit
   by_cases h1 : lim.maxBytes < body.utf8ByteSize
   · simp only [h1, ↓reduceIte]
@@ -101,27 +109,34 @@ theorem admit_ok_iff (lim : Limits) (st : Room) (body : String) (q : Proto.Reque
         · obtain ⟨_, e, h, _⟩ := h
           cases e; omega
       · simp only [h2, ↓reduceIte]
-        by_cases h3 : q'.epoch = st.epoch
-        · simp only [h3, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-          cases h4 : st.knows q'.id q'.secret with
-          | false =>
-            simp only [Bool.not_false, ↓reduceIte]
-            refine ⟨fun h => ?_, fun h => ?_⟩
-            · cases h
-            · obtain ⟨_, e, _, _, h⟩ := h
-              cases e; rw [h4] at h; cases h
-          | true =>
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq]
-            refine ⟨fun e => ?_, fun h => ?_⟩
-            · subst e; exact ⟨by omega, rfl, by omega, h3, h4⟩
-            · obtain ⟨_, e, _⟩ := h
-              cases e; rfl
-        · have h3' : (q'.epoch != st.epoch) = true := by simpa using h3
-          simp only [h3', ↓reduceIte]
+        by_cases h2' : lim.maxMsgBytes < Proto.bytes q'.msgs
+        · simp only [h2', ↓reduceIte]
           refine ⟨fun h => ?_, fun h => ?_⟩
           · cases h
           · obtain ⟨_, e, _, h, _⟩ := h
-            cases e; exact absurd h h3
+            cases e; omega
+        · simp only [h2', ↓reduceIte]
+          by_cases h3 : q'.epoch = st.epoch
+          · simp only [h3, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+            cases h4 : st.knows q'.id q'.secret with
+            | false =>
+              simp only [Bool.not_false, ↓reduceIte]
+              refine ⟨fun h => ?_, fun h => ?_⟩
+              · cases h
+              · obtain ⟨_, e, _, _, _, h⟩ := h
+                cases e; rw [h4] at h; cases h
+            | true =>
+              simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq]
+              refine ⟨fun e => ?_, fun h => ?_⟩
+              · subst e; exact ⟨by omega, rfl, by omega, by omega, h3, h4⟩
+              · obtain ⟨_, e, _⟩ := h
+                cases e; rfl
+          · have h3' : (q'.epoch != st.epoch) = true := by simpa using h3
+            simp only [h3', ↓reduceIte]
+            refine ⟨fun h => ?_, fun h => ?_⟩
+            · cases h
+            · obtain ⟨_, e, _, _, h, _⟩ := h
+              cases e; exact absurd h h3
 
 /-- The answer of the gate to a body it does not admit is one of the four refusals. -/
 theorem admit_error (lim : Limits) (st : Room) (body : String) (a : Answer) (h : st.admit lim body = .error a) :
@@ -146,36 +161,46 @@ theorem sync_refuses (lim : Limits) (st : Room) (body : String) (wait : Bool)
   split
   · next a ha => exact ⟨rfl, admit_error lim st body a ha⟩
   · next q hq =>
-    obtain ⟨_, hd, _, he, hk⟩ := (admit_ok_iff lim st body q).1 hq
+    obtain ⟨_, hd, _, _, he, hk⟩ := (admit_ok_iff lim st body q).1 hq
     rcases h q hd with h | h
     · exact absurd he h
     · rw [hk] at h; cases h
 
-/-- **Too large is refused**: a body over `maxBytes`, or with more than `maxMsgs` messages, is
-not admitted. -/
+/-- **Too large is refused**: a body over `maxBytes`, or with more than `maxMsgs` messages, or
+with more than `maxMsgBytes` bytes of messages, is not admitted. -/
 theorem admit_tooLarge (lim : Limits) (st : Room) (body : String)
     (h : lim.maxBytes < body.utf8ByteSize ∨
-      ∃ q, Proto.decodeRequest body = some q ∧ lim.maxMsgs < q.msgs.length) :
+      ∃ q, Proto.decodeRequest body = some q ∧
+        (lim.maxMsgs < q.msgs.length ∨ lim.maxMsgBytes < Proto.bytes q.msgs)) :
     st.admit lim body = .error .tooLarge := by
   unfold admit
   rcases h with h | ⟨q, hd, h⟩
   · simp [h]
   · split
     · rfl
-    · simp [hd, h]
+    · simp only [hd]
+      split
+      · rfl
+      · rcases h with h | h
+        · exact absurd h ‹_›
+        · simp [h]
 
 /-! ## The model a room stands for -/
 
 /-- The model sequencer that holds the room's log. -/
 def model (st : Room) : Server String := { log := st.seq.log.toList }
 
-/-- The room's invariant: its table of sequence numbers is right for its log, and it is within
-its limits. -/
+/-- The room's invariant: its table of sequence numbers is right for its log, it is within its
+limits, and its log holds only what the gate lets in. -/
 structure Inv (lim : Limits) (st : Room) : Prop where
   table : ∀ i, st.seq.next.getD i 0 = countOwn i st.seq.log.toList
   ids : st.secrets.size ≤ lim.maxIds
   log : st.seq.log.size ≤ lim.maxLog
   waiting : st.waiting ≤ lim.maxWaiting
+  /-- No entry is recorded under an id this epoch has not given out (0 is never given out). -/
+  fresh : ∀ j, j = 0 ∨ st.secrets.size < j → ownEntries j st.seq.log.toList = []
+  /-- No entry is longer than `maxMsgBytes`. -/
+  entry : ∀ e ∈ st.seq.log.toList, e.2.utf8ByteSize ≤ lim.maxMsgBytes
 
 theorem Inv.refines {lim : Limits} {st : Room} (h : st.Inv lim) : st.seq.Refines st.model := ⟨rfl, h.table⟩
 
@@ -264,25 +289,63 @@ theorem join_full (lim : Limits) (st : Room) (secret : Nat) (h : lim.maxIds ≤ 
 
 /-! ## Any list of requests -/
 
-/-- A request to a room: what a route applies to the state. -/
-inductive Req where
-  | join (secret : Nat)
-  /-- A sync request with any body. `wait`: it may be held. -/
-  | sync (body : String) (wait : Bool)
-  /-- A held request is answered. -/
-  | resume (epoch start : Nat)
-
-/-- One request. -/
-def step (lim : Limits) (st : Room) : Req → Room × Answer
-  | .join secret => st.join lim secret
-  | .sync body wait => st.sync lim body wait
-  | .resume epoch start => st.resume lim epoch start
-
-/-- The room after a list of requests. -/
+/-- The room after a list of requests (`Room.step`, which is what the route applies). -/
 def run (lim : Limits) (st : Room) (rs : List Req) : Room := rs.foldl (fun st r => (st.step lim r).1) st
 
+/-- What a request's ops can put into a log: under another id nothing. -/
+theorem foldl_submit_ownEntries {μ : Type} (ops : List (Op μ)) (sq : Sequencer μ) (j : Nat)
+    (h : ∀ op ∈ ops, op.client ≠ j) :
+    ownEntries j (ops.foldl Sequencer.submit sq).log.toList = ownEntries j sq.log.toList := by
+  induction ops generalizing sq with
+  | nil => rfl
+  | cons op ops ih =>
+    rw [List.foldl_cons, ih _ fun o ho => h o (List.mem_cons_of_mem _ ho)]
+    unfold Sequencer.submit
+    split
+    · have := h op (List.mem_cons_self ..)
+      simp [ownEntries, this]
+    · rfl
+
+/-- And every new entry is one of the ops, with its message. -/
+theorem mem_foldl_submit {μ : Type} (ops : List (Op μ)) (sq : Sequencer μ) (e : Nat × μ)
+    (h : e ∈ (ops.foldl Sequencer.submit sq).log.toList) : e ∈ sq.log.toList ∨ ∃ op ∈ ops, e.2 = op.msg := by
+  induction ops generalizing sq with
+  | nil => exact .inl h
+  | cons op ops ih =>
+    rcases ih _ h with h | ⟨o, ho, he⟩
+    · unfold Sequencer.submit at h
+      split at h
+      · simp only [Array.toList_push, List.mem_append, List.mem_singleton] at h
+        rcases h with h | rfl
+        · exact .inl h
+        · exact .inr ⟨op, List.mem_cons_self .., rfl⟩
+      · exact .inl h
+    · exact .inr ⟨o, List.mem_cons_of_mem _ ho, he⟩
+
+theorem ops_client (q : Proto.Request) : ∀ op ∈ q.ops, op.client = q.id := by
+  intro op hop
+  simp only [Proto.Request.ops, List.mem_map] at hop
+  obtain ⟨_, _, rfl⟩ := hop
+  rfl
+
+theorem ops_msg (q : Proto.Request) : ∀ op ∈ q.ops, op.msg ∈ q.msgs := by
+  intro op hop
+  simp only [Proto.Request.ops, List.mem_map] at hop
+  obtain ⟨⟨m, k⟩, hmem, rfl⟩ := hop
+  exact List.fst_mem_of_mem_zipIdx hmem
+
+theorem le_bytes {m : String} {ms : List String} (h : m ∈ ms) : m.utf8ByteSize ≤ Proto.bytes ms := by
+  induction ms with
+  | nil => cases h
+  | cons x xs ih =>
+    simp only [Proto.bytes, List.map_cons, List.sum_cons] at ih ⊢
+    rcases List.mem_cons.1 h with rfl | h
+    · omega
+    · have := ih h; omega
+
 theorem inv_startOver (lim : Limits) (st : Room) : st.startOver.Inv lim :=
-  ⟨fun i => by simp [startOver, countOwn, ownEntries], Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+  ⟨fun i => by simp [startOver, countOwn, ownEntries], Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+   fun j _ => by simp [startOver, ownEntries], fun e he => by simp [startOver] at he⟩
 
 /-- One request keeps the invariant. -/
 theorem inv_step (lim : Limits) (hids : 0 < lim.maxIds) (st : Room) (h : st.Inv lim) (r : Req) :
@@ -292,16 +355,20 @@ theorem inv_step (lim : Limits) (hids : 0 < lim.maxIds) (st : Room) (h : st.Inv 
     simp only [step]
     by_cases hlt : st.secrets.size < lim.maxIds
     · rw [join_fresh lim st secret hlt]
-      exact ⟨h.table, by simp; omega, h.log, h.waiting⟩
+      exact ⟨h.table, by simp; omega, h.log, h.waiting,
+        fun j hj => h.fresh j (by simp only [Array.size_push] at hj; omega), h.entry⟩
     · rw [join_full lim st secret (by omega)]
-      exact ⟨fun i => by simp [countOwn, ownEntries], by simp; omega, Nat.zero_le _, Nat.zero_le _⟩
+      exact ⟨fun i => by simp [countOwn, ownEntries], by simp; omega, Nat.zero_le _, Nat.zero_le _,
+        fun j _ => by simp [ownEntries], fun e he => by simp at he⟩
   | sync body wait =>
     simp only [step, sync]
     split
     · exact h
-    · next q _ =>
+    · next q hq =>
       by_cases hfit : (q.ops.foldl Server.submit st.model).log.length ≤ lim.maxLog
       · obtain ⟨hm, _, hs, hw⟩ := accept_eq_model lim st h q wait hfit
+        obtain ⟨_, _, _, hbytes, _, hk⟩ := (admit_ok_iff lim st body q).1 hq
+        have hk' := (knows_iff st q.id q.secret).1 hk
         have hr := Sequencer.refines_submits q.ops h.refines
         have hseq : (st.accept lim q wait).1.seq = q.ops.foldl Sequencer.submit st.seq := by
           rcases accept_cases lim st q wait with hc | hc
@@ -309,27 +376,45 @@ theorem inv_step (lim : Limits) (hids : 0 < lim.maxIds) (st : Room) (h : st.Inv 
             simp only [startOver] at this
             omega
           · exact hc.1
-        refine ⟨?_, by rw [hs]; exact h.ids, ?_, ?_⟩
+        refine ⟨?_, by rw [hs]; exact h.ids, ?_, ?_, ?_, ?_⟩
         · intro i; rw [hseq, hr.next i, hr.log]
         · rw [hseq, ← Array.length_toList, hr.log]; exact hfit
         · rcases hw with ⟨_, hw⟩ | ⟨_, _, _, hlt, hw⟩ <;> rw [hw]
           · exact h.waiting
           · omega
+        · -- the request's id has been given out, so it is not `j`
+          intro j hj
+          rw [hs] at hj
+          have hlt : q.id - 1 < st.secrets.size := by
+            rcases Nat.lt_or_ge (q.id - 1) st.secrets.size with h' | h'
+            · exact h'
+            · have := hk'.2; rw [Array.getElem?_eq_none h'] at this; cases this
+          have hne : q.id ≠ j := by have := hk'.1; omega
+          rw [hseq, foldl_submit_ownEntries q.ops st.seq j fun op hop => by rw [ops_client q op hop]; exact hne]
+          exact h.fresh j hj
+        · -- a new entry is a message of the request, which the gate measured
+          intro e he
+          rw [hseq] at he
+          rcases mem_foldl_submit q.ops st.seq e he with he | ⟨op, hop, hm⟩
+          · exact h.entry e he
+          · rw [hm]; exact Nat.le_trans (le_bytes (ops_msg q op hop)) hbytes
       · rw [accept_log_full lim st h q wait (by omega)]
         exact inv_startOver lim st
   | resume epoch start =>
     simp only [step, resume]
     split
     · exact h
-    · exact ⟨h.table, h.ids, h.log, by have := h.waiting; simp only; omega⟩
+    · exact ⟨h.table, h.ids, h.log, by have := h.waiting; simp only; omega, h.fresh, h.entry⟩
 
 /-- **A room stays within its limits.** From a new room, after every list of requests, whatever
 their bodies: the log has at most `maxLog` entries, at most `maxIds` ids are given out, at most
-`maxWaiting` requests are held, and the table of sequence numbers is right for the log. -/
+`maxWaiting` requests are held, the table of sequence numbers is right for the log, the log holds
+nothing under an id that has not been given out, and no entry is longer than `maxMsgBytes`. -/
 theorem inv_run (lim : Limits) (hids : 0 < lim.maxIds) (epoch : Nat) (rs : List Req) :
     (run lim { epoch } rs).Inv lim := by
   suffices ∀ st : Room, st.Inv lim → (run lim st rs).Inv lim from
-    this _ ⟨fun i => by simp [countOwn, ownEntries], Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+    this _ ⟨fun i => by simp [countOwn, ownEntries], Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+      fun j _ => by simp [ownEntries], fun e he => by simp at he⟩
   induction rs with
   | nil => intro st h; exact h
   | cons r rs ih => intro st h; exact ih _ (inv_step lim hids st h r)
@@ -374,25 +459,6 @@ def Req.Carries (j secret : Nat) : Req → Prop
   | .sync body _ => ∃ q, Proto.decodeRequest body = some q ∧ q.id = j ∧ q.secret = secret
   | _ => False
 
-theorem foldl_submit_ownEntries {μ : Type} (ops : List (Op μ)) (sq : Sequencer μ) (j : Nat)
-    (h : ∀ op ∈ ops, op.client ≠ j) :
-    ownEntries j (ops.foldl Sequencer.submit sq).log.toList = ownEntries j sq.log.toList := by
-  induction ops generalizing sq with
-  | nil => rfl
-  | cons op ops ih =>
-    rw [List.foldl_cons, ih _ fun o ho => h o (List.mem_cons_of_mem _ ho)]
-    unfold Sequencer.submit
-    split
-    · have := h op (List.mem_cons_self ..)
-      simp [ownEntries, this]
-    · rfl
-
-theorem ops_client (q : Proto.Request) : ∀ op ∈ q.ops, op.client = q.id := by
-  intro op hop
-  simp only [Proto.Request.ops, List.mem_map] at hop
-  obtain ⟨_, _, rfl⟩ := hop
-  rfl
-
 /-- **Without the secret of id `j`, a request leaves `j`'s entries alone.** Let `secret` be the
 secret of id `j`. A request that does not carry it under id `j` (a join, a resume, a sync request
 with any other body) either starts the room over, or leaves the entries under id `j` exactly as
@@ -423,7 +489,7 @@ theorem step_spares (lim : Limits) (st : Room) (r : Req) (j secret : Nat)
     split at he
     · exact ⟨rfl, hj⟩
     · next q hq =>
-      obtain ⟨_, hd, _, _, hk⟩ := (admit_ok_iff lim st body q).1 hq
+      obtain ⟨_, hd, _, _, _, hk⟩ := (admit_ok_iff lim st body q).1 hq
       have hne : q.id ≠ j := by
         intro e
         apply hr
