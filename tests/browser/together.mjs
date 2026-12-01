@@ -334,8 +334,11 @@ try {
   check("only A's seat is left", same(sheet, [[], [A.id], [], []]), sheet);
 
   // ---- the offline switch: B's change waits in B, B reads nothing, and the change is sent when B is back ----
+  await B.page.evaluate(() => { document.querySelector("#online").__kept = document.querySelector(".shifts").__kept = true; });
   await setOnline(B, false);
   const before = await see(B, "switched offline");
+  check("the sentence that appears above them leaves the switch and the table the elements they were (a control keeps the focus)",
+    await B.page.evaluate(() => document.querySelector("#online").__kept === true && document.querySelector(".shifts").__kept === true));
   await click(B, "#take-2");
   await click(A, "#leave-1");
   sheet = await checkpoint("A left while B was offline", [A, C]);
