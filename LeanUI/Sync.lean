@@ -34,8 +34,9 @@ Everything here is generic in the `Machine`, the shared and pure half of an app:
 * `Codec`, `Machine.wire`: a machine over typed messages as a machine over strings, which is what
   a log on the wire holds. A string that does not decode changes nothing.
 
-`LeanUI.Proofs.Sync` proves what these definitions guarantee, for every machine and every order of
-user actions, deliveries and replies; its header says what that model assumes.
+`LeanUI.Proofs.Sync` proves what these definitions guarantee, for every machine and every schedule
+of a model of the whole system: user actions, deliveries and replies in any order, and ops from
+tabs that misbehave under their own id. Its header says what that model assumes.
 `LeanUI.Sync.App` turns a shared app into an ordinary `Program`, and `LeanUI.Proofs.SyncApp`
 proves what that program shows whatever the network does.
 
