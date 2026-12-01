@@ -176,7 +176,8 @@ async function open(label, { hold, clock } = {}) {
   if (clock) await page.clock.install();
   if (hold) await page.route("**/together/join", async (route) => { await hold; await route.continue(); });
   await page.goto(BASE);
-  await until("the app to start", () => page.evaluate(() => !!window.__ready));
+  // the page sets it to its clock's time, which is 0 where the clock is Playwright's and has not moved
+  await until("the app to start", () => page.evaluate(() => window.__ready !== undefined));
   await page.evaluate(RECORD);
   if (!hold) { await joined(page); tab.id = Number((await page.textContent("#me")).match(/\d+/)[0]); }
   return tab;
