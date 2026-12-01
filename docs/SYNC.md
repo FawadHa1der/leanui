@@ -267,7 +267,11 @@ wire. The defaults of `maxMsgs` and `maxMsgBytes` are what a tab sends at most
 request can have (about 2,300 bytes; tested, not proved).
 
 A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
-an older sheet until it has all of it.
+an older sheet until it has all of it. In Chromium on localhost a new tab had a full log of
+10,000 entries 0.32 to 0.36 s after its page began to load when the entries had 3 bytes, and
+after 2.1 to 2.2 s when they had 1,000 bytes (10 MB in all); it had joined after 0.14 to 0.18 s,
+and made 21 `sync` round trips, the last of which brought nothing (three interleaved rounds of
+each; CI machine, to be re-measured on the reference Mac).
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -298,17 +302,26 @@ So a change shows in another tab at that tab's next tick, up to a second later. 
 Chromium against the native server on localhost, with all tabs in one browser context (one
 profile) and 90 clicks at random moments for each number of tabs, in three interleaved rounds (CI
 machine, to be re-measured on the reference Mac): with three tabs, the slower of the other two
-showed a click after 0.2 to 1.0 s (median 0.6 s); with nine tabs, the slowest of the other eight
-after 0.8 to 1.0 s (median 0.96 s) and the quickest after 8 ms to 0.36 s (median 0.09 s). One
-click of the 180 is not in these ranges: it showed in the first other tab after 1.1 s and in the
-last after 1.8 s. A click that falls while its tab's own request is in flight is not sent at
-once but with that tab's next request; the measurement does not record whether that was the
-case. Nine tabs of one profile, opened one after another, each loaded in 22 to 45 ms and had
-joined after 111 to 170 ms.
+showed a click after 0.18 to 1.01 s (medians 0.62 to 0.63 s); with nine tabs, the slowest of the
+other eight after 0.71 to 1.01 s (medians 0.93 to 0.96 s) and the quickest after 13 ms to 0.36 s
+(medians 0.07 to 0.09 s). None of these 180 clicks took longer than 1.01 s; of 30 more, between
+two tabs in separate contexts, one took 1.22 s. More than a second is possible: a click that
+falls while its tab's own request is in flight is not sent at once but with that tab's next
+request, and that one waits for the next tick when the reply in between brings nothing new.
+Whether that was the case for this click was not recorded. Nine tabs of one profile, opened one
+after another, each loaded in 23 to 42 ms and had joined after 113 to 163 ms.
 
 **What polling costs a server.** One request a second from every tab that is not paused, whether
-anything changed or not (measured: 10 requests in 10 s from each of nine idle tabs, three times),
-and one more after each reply that brought the tab something new.
+anything changed or not, and one more after each reply that brought the tab something new.
+Measured with three tabs of one profile (CI machine, to be re-measured on the reference Mac):
+while nobody clicked, each tab sent 30 requests in 30 s (three rounds). While the user of one tab
+clicked every two seconds, for 60 s, that tab sent 120 requests and each of the other two 90
+(three rounds, the same counts): one per tick, one with each click, and one after each of the 30
+replies that brought the tab a click. Every one of those last requests found nothing new. With a
+click every second, the clicking tab sent 90 requests in 30 s and the others 59 each; with ten
+clicks a second, 630 and 60 (two rounds each, the same counts). So a tab that only listens asked
+at most twice a second, and a click cost its own tab two requests.
+
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
 fifty, about a third of a percent per tab (20 s per round, three interleaved rounds; CI machine,
@@ -317,9 +330,10 @@ to be re-measured on the reference Mac). With 200 such clients it spent 3.2 to 3
 server spends to answer any request: a `GET` of a line of text or of a static file took 2.7 to
 2.9 ms, and the room's own step on such a request about 0.007 ms. For a small server, at these
 figures: a quarter of a core, which is what the site's container has (`docs/DEPLOY.md`), is used
-up by about seventy tabs that are asking. How a vCPU of that container compares with a core of
-this machine was not measured. What keeps the number down is the idle stop below: a tab that is
-left open stops asking.
+up by about seventy tabs that ask once a second, and by half as many while something changes
+every second and each tab asks twice. How a vCPU of that container compares with a core of this
+machine was not measured. What keeps the number down is the idle stop below: a tab that is left
+open stops asking.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
 After that, a request follows a reply at once if and only if the reply brought the tab log
@@ -332,9 +346,9 @@ user: a shared message is sent at once, and so is a request when the user turns 
 switch on or resumes a paused tab (while a request is in flight, they wait for the next one). A
 message of the app's UI that stays in the tab (a keystroke in a draft field, say) starts no
 request. So every request that is not paced by the timer or caused by the user is paid for by at
-least one new log entry: a server that answers at once with nothing new, or with an error, is
-asked again at the pace of the timer, and once more for each of those inputs. A tab that is
-paused, or whose log is lost, issues no request at all.
+least one new log entry, of which a room's log holds at most `maxLog`: a server that answers at
+once with nothing new, or with an error, is asked again at the pace of the timer, and once more
+for each of those inputs. A tab that is paused, or whose log is lost, issues no request at all.
 
 **A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
 request and asks again. The tab waits for one request at a time, so without this a connection
@@ -472,11 +486,14 @@ About Together's step alone: `step_other` (a take or a leave moves only its send
   made that tab's pending change vanish): it is refused, and the victim's change reaches the log;
 * a client with 1,100 pending messages, and the program offline for 1,100 clicks;
 * what the wrapper owes an app, on an app with local state that sends two shared messages per
-  event; the wrapper's rules for when a request is issued, given up or not issued, one by one;
+  event; the wrapper's rules for when a request is issued, given up or not issued, one by one
+  (among them: which responses are followed by a request at once and which are not, a new tab
+  that reads a log of several replies with no tick in between, a server that repeats one reply);
 * the real program against the room over the text format, through a simulated network that
   delays and reorders, fails requests, loses responses, delivers some twice, answers with error
-  pages and lets requests hang: after a spell of fair delivery every tab is caught up and shows
-  the replay of the log, with everything its user did in the log once and in order;
+  pages and lets requests hang: a request follows a response at once exactly when the response
+  brought the tab new entries, and after a spell of fair delivery every tab is caught up and
+  shows the replay of the log, with everything its user did in the log once and in order;
 * the program fed arbitrary responses; the program under the real runtime in the DOM model (one
   short run); both sequencers side by side.
 

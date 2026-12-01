@@ -70,7 +70,7 @@ for every such list holds on what the program shows, whatever the server and the
 the queue never holds more than `maxPending` messages.
 
 **Not proved**: that the round trips do their job (that a pending message reaches the log, that a
-tab catches up, that the tab gives a request up, stops and resumes as described).
+tab catches up, that the tab issues a request, gives one up, stops and resumes as described).
 `tests/Sync.lean` runs this program against the room, through a network with faults, and checks
 that on simulated runs.
 -/
