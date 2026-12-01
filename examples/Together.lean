@@ -21,8 +21,9 @@ after every list of (sender, message) entries no shift has more people than seat
 holds two seats, and that this holds for what `Together.program` shows after every list of its
 messages.
 
-The round trips belong to `LeanUI.Sync.Shared.program`: this file has no networking in it. The
-view is the least that makes a complete program; the page for the site is not part of this file.
+The round trips belong to `LeanUI.Sync.Shared.program`: this file has no networking in it. Its
+second half is the page at `/together/` on the site (`examples/SiteServer.lean`; the page around
+the app is `examples/together.html`).
 -/
 @[expose] public section
 open LeanUI Attr
@@ -95,7 +96,15 @@ def State.render (s : State) : String :=
 
 end Seats
 
-/-! ## The program -/
+/-! ## The program
+
+What stays in the tab is the shift its visitor last asked for, until their next take, leave or
+clear. With it the page can say that a request left its visitor without the seat (`missed`).
+
+What the view decides is in three pure functions, `canSend`, `row` and `missed`, and the view
+reads the sheet through them only. `examples/TogetherProofs.lean` has theorems about their values
+for the sheet the program shows after every list of its messages. That a browser draws those
+values is not proved: `tests/browser/together.mjs` checks it. -/
 
 inductive Ui where
   | take (k : Nat)
@@ -106,65 +115,124 @@ inductive Ui where
 
 abbrev Msg := Sync.Msg Ui
 
-/-- A take, a leave or a clear is a shared message; nothing stays local to the tab. -/
-def uiUpdate : Ui → Unit → Seats.State → Unit × List Seats.Msg
-  | .take k, _, _ => ((), [.take k])
-  | .leave, _, _ => ((), [.leave])
-  | .clear, _, _ => ((), [.clear])
-  | .resume, _, _ => ((), [])
+/-- A take, a leave or a clear is a shared message. The tab keeps the shift its visitor last
+asked for, until their next take, leave or clear. -/
+def uiUpdate : Ui → Option Nat → Seats.State → Option Nat × List Seats.Msg
+  | .take k, _, _ => (some k, [.take k])
+  | .leave, _, _ => (none, [.leave])
+  | .clear, _, _ => (none, [.clear])
+  | .resume, asked, _ => (asked, [])
 
 def visitor (i : Nat) : String := s!"Visitor {i}"
 
-def shiftRow (st : Sync.Status) (s : Seats.State) (k : Nat) (label : String) (cap : Nat) : Html Msg :=
+/-- The program queues what this tab's buttons send: the tab has joined, its log is not lost and
+its queue has room. Otherwise the program drops a shared message (`LeanUI.Sync.Shared.step`), so
+the page disables every button that sends one. -/
+def canSend (st : Sync.Status) : Bool := st.id.isSome && !st.lost && !st.full
+
+/-- What the page shows of one shift. -/
+structure Row where
+  /-- The visitors who hold a seat in the shift, in the order they took their seats. -/
+  who : List Nat
+  /-- How many seats the shift has. -/
+  cap : Nat
+  /-- This tab's visitor holds a seat in the shift. -/
+  mine : Bool
+  /-- The button "Take a seat" is enabled. -/
+  canTake : Bool
+  /-- The button "Leave" is enabled. -/
+  canLeave : Bool
+
+/-- Shift `k` of the sheet `s`, for the tab with status `st`. A take is offered where the tab's
+sheet has a free seat and its visitor holds no seat; a leave, where its visitor holds one. -/
+def row (st : Sync.Status) (s : Seats.State) (k : Nat) : Row :=
   let who := Seats.taken k s
   let mine := st.id.any who.contains
-  let seated := st.id.any (Seats.holders s).contains;
-  <tr>
-    <th>{label}</th>
-    <td id={s!"count-{k}"}>{who.length}/{cap}</td>
-    <td id={s!"who-{k}"}>{", ".intercalate (who.map visitor)}</td>
+  { who, cap := Seats.cap k, mine,
+    canTake := canSend st && who.length < Seats.cap k && !st.id.any (Seats.holders s).contains,
+    canLeave := canSend st && mine }
+
+/-- The shift this tab's visitor last asked for (`asked`), if they hold no seat in it and nothing
+of the tab is pending. Then the request has been confirmed to the tab as an entry of the log it
+replays, and did not leave its visitor a seat there. Why not is `take_missed` in
+`examples/TogetherProofs.lean`: the shift was full or the visitor already held a seat when the
+request was applied, or a later entry cleared the sheet. -/
+def missed (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Option Nat :=
+  asked.filter fun k => st.pending == 0 && !st.lost && st.id.isSome && !(row st s k).mine
+
+/-- The name of shift `k`. -/
+def label (k : Nat) : String := (Seats.shifts[k]?.map (·.1)).getD s!"shift {k}"
+
+def seat (me : Option Nat) (v : Nat) : Html Msg :=
+  <li class="seat taken" class:mine={me == some v}>{if me == some v then s!"{visitor v} (you)" else visitor v}</li>
+
+def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
+  <tr id={s!"shift-{k}"}>
+    <th scope="row">{label k}</th>
     <td>
-      {if mine then <button id={s!"leave-{k}"} disabled={st.lost || st.full} onClick={.ui .leave}>Leave</button>
-       else <button id={s!"take-{k}"} disabled={who.length ≥ cap || seated || st.id.isNone || st.lost || st.full} onClick={.ui (.take k)}>Take a seat</button>}
+      <ul class="seats">
+        {...(r.who.map (seat me)).toArray}
+        {...Array.replicate (r.cap - r.who.length) (<li class="seat free">free</li> : Html Msg)}
+      </ul>
+    </td>
+    <td class="count">{r.who.length} of {r.cap}</td>
+    <td class="act">
+      {if r.mine then <button id={s!"leave-{k}"} disabled={!r.canLeave} onClick={.ui .leave}>Leave</button>
+       else <button id={s!"take-{k}"} disabled={!r.canTake} onClick={.ui (.take k)}>{if r.who.length < r.cap then "Take a seat" else "Full"}</button>}
     </td>
   </tr>
 
-def view (_ : Unit) (s : Seats.State) (st : Sync.Status) : Html Msg :=
-  <main class="together">
-    <h1>Who does which shift?</h1>
+def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
+  let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
+  <section class="sheet">
     <p id="me">
-      {if st.lost then "This sheet is gone: the server started a new one. Reload this page to join it."
+      {if st.lost then "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. Reload this page to join the new one."
        else match st.id with
-         | none => "Joining…"
+         | none => "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number."
          | some i => s!"You are {visitor i}."}
     </p>
-    <p id="paused" if={st.paused && !st.lost}>
-      This tab stopped asking for changes after a while without input.{" "}
-      <button id="resume" onClick={.ui .resume}>Resume</button>
+    <p id="offline" class="state" if={!st.online && !st.lost}>
+      This tab is offline: it sends nothing and takes no changes from the server. What you do
+      here waits in this tab, and is sent once you switch it back on.
     </p>
-    <p id="full" if={st.full && !st.lost}>
-      This tab holds {st.pending} changes the server has not confirmed yet, and takes no more until some are.
+    <p id="paused" class="state" if={st.paused && st.online && !st.lost}>
+      This tab has stopped asking the server, after {Sync.idleMs / 60000} minutes without input.{" "}
+      <button id="resume" onClick={.ui .resume}>Resume</button>{" "}
+      Any other button here, or the switch below, resumes it too.
     </p>
-    <table class="shifts"><tbody>
-      {...(Seats.shifts.zipIdx.map fun ((label, cap), k) => shiftRow st s k label cap).toArray}
-    </tbody></table>
-    <p>
-      <button id="clear" disabled={st.id.isNone || st.lost || st.full} onClick={.ui .clear}>Clear the sheet</button>
+    <p id="full" class="state" if={st.full && !st.lost}>
+      This tab holds {st.pending} changes that are not confirmed yet, and takes no more until some are.
     </p>
-    <p id="state">{s.render}</p>
+    {...(missed asked s st).toArray.map fun k =>
+      <p id="missed" class="state">
+        You asked for a seat in “{label k}” and do not hold one there: when your request reached
+        the log the shift was full or you already held a seat, or the sheet was cleared after it.
+      </p>}
+    <table class="shifts">
+      <thead><tr><th scope="col">Shift</th><th scope="col">Seats</th><th scope="col">Taken</th><th /></tr></thead>
+      <tbody>{...(rows.map fun (k, r) => shiftRow st.id k r).toArray}</tbody>
+    </table>
+    <p id="seated" class="hint" if={rows.any (·.2.mine)}>
+      You hold a seat. To take another one, leave it first: nobody holds two.
+    </p>
+    <p class="clear">
+      <button id="clear" disabled={!canSend st} onClick={.ui .clear}>Clear the sheet</button>{" "}
+      for everybody. A visitor is a tab, so the seat of a tab that was closed stays taken until
+      somebody clears the sheet.
+    </p>
+    <p class="switch" if={!st.lost}>
+      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}This tab is online.</label>{" "}
+      Switch it off, do something, and switch it back on: what you did waits in this tab and is sent then.
+    </p>
     <p id="status">
-      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>
-      {" · "}received: <span id="seen">{st.seen}</span>
-      {" · "}pending: <span id="pending">{st.pending}</span>
-      {" · "}replies: <span id="syncs">{st.syncs}</span>
-      {" · "}replays: <span id="replays">{st.replays}</span>
-      {" · "}failed requests: <span id="errors">{st.errors}</span>
+      Log entries this tab has read: <span id="seen">{st.seen}</span>.{" "}
+      Changes of yours that are not confirmed yet: <span id="pending">{st.pending}</span>.
     </p>
-  </main>
+  </section>
 
-def app : Sync.Shared Seats.State Seats.Msg Unit Ui :=
-  { machine := Seats.machine, codec := Seats.codec, initLocal := fun _ => (), update := uiUpdate, view }
+def app : Sync.Shared Seats.State Seats.Msg (Option Nat) Ui :=
+  { machine := Seats.machine, codec := Seats.codec, initLocal := fun _ => none, update := uiUpdate, view }
 
-def program : Program (Sync.Model Seats.State Unit) Msg := app.program
+def program : Program (Sync.Model Seats.State (Option Nat)) Msg := app.program
 
 end Together
