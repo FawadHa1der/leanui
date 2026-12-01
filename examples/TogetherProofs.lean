@@ -92,8 +92,8 @@ theorem program_ok (flags : String) (msgs : List Together.Msg) :
   Together.app.shown_inv Ok run_ok flags msgs
 
 /-- **Every screen of the model, always.** After any schedule of clicks, deliveries (late,
-repeated, reordered, never) and replies (stale, overlapping, repeated), what tab `i` shows, its
-unconfirmed changes included, keeps the rule. -/
+repeated, reordered, never), replies (stale, overlapping, repeated) and ops injected under any
+id, what tab `i` shows, its unconfirmed changes included, keeps the rule. -/
 theorem screen_ok (evs : List (Ev String)) (i : Nat) :
     Ok (((Sys.run wire (Sys.init wire) evs).clients i).view wire) :=
   Sys.wire_screen_inv machine codec Ok run_ok evs i

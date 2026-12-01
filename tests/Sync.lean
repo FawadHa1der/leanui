@@ -17,15 +17,18 @@ They run the compiled code; the theorems they echo are in `LeanUI.Proofs.Sync` a
   `Client.receive`) and both sequencers side by side (`Sequencer`, which a server runs, against
   the model `Server`), under a network that loses nothing but reorders, repeats and delays
   everything: ops arrive in any order, some several times; replies are slices taken at any time
-  from any start (stale, overlapping, leaving a gap) and arrive in any order, some twice. Every
-  view any tab shows must keep the sheet's rule. At checkpoints: nothing a tab did is lost or
+  from any start (stale, overlapping, leaving a gap) and arrive in any order, some twice. A
+  seventh id belongs to a tab that does not run the client: it submits ops of its own making,
+  under its own id only (`Ev.inject` in the proofs). Every view any tab shows must keep the
+  sheet's rule. At checkpoints: nothing a tab did is lost or
   doubled, the log holds each tab's messages once and in order, every screen is the replay of
   the prefix the tab has with its pending messages on top, a tab that is caught up with nothing
   pending shows the replay of the log, and delivering what is outstanding gets every tab there.
 * **program**: tabs running the real `Together.program` (`Shared.program`: the round trips and
   the text format) against a sequencer, through a network that delays and reorders requests and
   responses, fails some requests, loses some responses after the sequencer acted on them, and
-  answers some with an error page. Every sheet a tab shows must keep the rule, and no tab may
+  answers some with an error page. One more id sends requests of its own making, under its own
+  id only. Every sheet a tab shows must keep the rule, and no tab may
   have more than two requests unanswered. At checkpoints: nothing a tab's user did is lost or
   doubled on its screen; then, after a spell of fair delivery, every tab must be caught up and
   show the replay of the log, with everything its user did in the log once and in order.
@@ -138,6 +141,9 @@ structure Stats where
   /-- Submissions it ignored: already in the log, or ahead of their predecessors. -/
   duplicates : Nat := 0
   early : Nat := 0
+  /-- Ops the rogue tab made up under its own id: appended, and ignored. -/
+  rogueAccepted : Nat := 0
+  rogueIgnored : Nat := 0
   replies : Nat := 0
   /-- Replies that brought the tab new entries; of those, the ones taken from a log that has
   grown since, and the ones that overlapped what the tab already had. -/
@@ -164,13 +170,18 @@ def Stats.check (st : Stats) (ok : Bool) (what : String) : Stats := { st with fa
 def Stats.view (st : Stats) (c : Client Seats.State String) : Stats :=
   { st with views := st.views + 1 }.check (okB (c.view Seats.wire)) s!"tab {c.id} shows an invalid sheet"
 
+/-- The id of the tab that does not run the client. -/
+def Room.rogue (room : Room) : Nat := room.tabs.size + 1
+
 /-- An op reaches both sequencers. -/
 def submit (room : Room) (st : Stats) (op : Op String) : Room × Stats :=
   let next := room.fast.next.getD op.client 0
   let fast := room.fast.submit op
   let model := room.model.submit op
   let st :=
-    if op.seq == next then
+    if op.client == room.rogue then
+      if op.seq == next then { st with rogueAccepted := st.rogueAccepted + 1 } else { st with rogueIgnored := st.rogueIgnored + 1 }
+    else if op.seq == next then
       if room.healthy then { st with acceptedHealthy := st.acceptedHealthy + 1 } else { st with acceptedHostile := st.acceptedHostile + 1 }
     else if op.seq < next then { st with duplicates := st.duplicates + 1 }
     else { st with early := st.early + 1 }
@@ -196,8 +207,8 @@ def step (room : Room) (st : Stats) : SimM (Room × Stats) := do
   let i ← below room.tabs.size
   let c := room.tabs[i]!
   let st := { st with events := st.events + 1 }
-  let kind ← below 10
-  if kind < 3 then
+  let kind ← below 20
+  if kind < 6 then
     -- the user acts: it shows at once
     let m ← if (← chance 1 20) then (do pure junk[(← below junk.size)]!) else genMsg
     let c := c.act m
@@ -212,10 +223,21 @@ def step (room : Room) (st : Stats) : SimM (Room × Stats) := do
       -- the op is on its way, sometimes twice
       let ops := room.ops.push op
       return ({ room with ops := if (← chance 1 4) then ops.push op else ops }, st)
-  else if kind == 3 then
+  else if kind == 6 then
     -- the tab sends again everything that is pending
     return ({ room with ops := room.ops ++ c.outbox.toArray }, st)
-  else if kind < 7 then
+  else if kind == 7 then
+    -- the rogue tab submits an op of its own making, under its own id: a sequence number at or
+    -- near the one the sequencer expects, a message of any kind
+    let next := room.fast.next.getD room.rogue 0
+    let seq ← match (← below 4) with
+      | 0 => pure next
+      | 1 => pure (next + 1)
+      | 2 => pure (next - 1)
+      | _ => below (next + 3)
+    let msg ← if (← chance 1 4) then (do pure junk[(← below junk.size)]!) else genMsg
+    return submit room st { client := room.rogue, seq, msg }
+  else if kind < 14 then
     -- the network delivers up to four ops in flight: each time, three times in four the oldest,
     -- else any; one time in four it keeps a copy to deliver again
     let mut room := room
@@ -227,7 +249,7 @@ def step (room : Room) (st : Stats) : SimM (Room × Stats) := do
       if !(← chance 1 4) then room := { room with ops := room.ops.eraseIdxIfInBounds j }
       (room, st) := submit room st op
     return (room, st)
-  else if kind < 9 then
+  else if kind < 18 then
     -- the tab asks for a slice: mostly from where it is, sometimes from earlier, sometimes past a gap
     let pick ← below 6
     let start ← if pick == 0 then below (c.seen + 1) else if pick == 1 then (do pure (c.seen + 1 + (← below 3))) else pure c.seen
@@ -313,6 +335,7 @@ def run (rooms events : Nat) : SimM Stats := do
 def Stats.exercised (st : Stats) : List (String × Nat) :=
   [("ops accepted in hostile rooms", st.acceptedHostile), ("ops accepted in healthy rooms", st.acceptedHealthy),
    ("duplicates ignored", st.duplicates), ("early ops ignored", st.early),
+   ("ops of the rogue tab accepted", st.rogueAccepted), ("ops of the rogue tab ignored", st.rogueIgnored),
    ("replays over other tabs' entries", st.replays), ("stale replies used", st.staleUsed),
    ("overlapping replies used", st.overlapUsed), ("replies ignored for a gap", st.gaps),
    ("tabs caught up at a checkpoint", st.caughtUp), ("log entries that changed the sheet", st.effective),
@@ -321,7 +344,7 @@ def Stats.exercised (st : Stats) : List (String × Nat) :=
 def Stats.report (st : Stats) : IO Unit := do
   IO.println s!"  {st.rooms} rooms, {st.events} events, {st.effective + st.noops} log entries ({st.effective} changed the sheet, {st.noops} did nothing)"
   IO.println s!"  hostile rooms: {st.actsHostile} user actions, {st.acceptedHostile} ops accepted; healthy rooms: {st.actsHealthy} and {st.acceptedHealthy}"
-  IO.println s!"  submissions ignored: {st.duplicates} duplicates, {st.early} early"
+  IO.println s!"  submissions ignored: {st.duplicates} duplicates, {st.early} early; the rogue tab: {st.rogueAccepted} ops accepted, {st.rogueIgnored} ignored"
   IO.println s!"  replies {st.replies}: {st.used} brought new entries ({st.staleUsed} of them stale, {st.overlapUsed} overlapping), {st.gaps} ignored for a gap, {st.replays} replays over other tabs' entries"
   IO.println s!"  views checked {st.views}; checkpoints {st.checkpoints}, with {st.caughtUp} tabs caught up before the flush; failed checks {st.fails.count}"
 
@@ -413,6 +436,9 @@ structure Stats where
   timedOut : Nat := 0
   accepted : Nat := 0
   ignored : Nat := 0
+  /-- Requests the rogue id made up, and its entries in the logs at the end. -/
+  rogueRequests : Nat := 0
+  rogueEntries : Nat := 0
   /-- Summed over the tabs at the end of a world, as the program counts them: replies applied,
   replays over other tabs' entries, failed requests. -/
   syncs : Nat := 0
@@ -463,6 +489,10 @@ def serve (w : World) (st : Stats) (r : Req) : World × Stats × Option Response
     ({ w with srv := { srv with held := #[] }, toTab := w.toTab ++ woken }, { st with woken := st.woken + woken.size }, resp)
   else ({ w with srv }, st, resp)
 
+/-- In the randomized rooms, the first id is not a tab that runs the program: it is used by
+something that sends requests of its own making. -/
+def rogue : Nat := 1
+
 /-- A click: mostly "Take a seat" (shift 4 does not exist), sometimes "Leave". -/
 def click : SimM Together.Msg := do
   if (← chance 6 20) then return .ui .leave
@@ -475,6 +505,19 @@ def step (w : World) (st : Stats) : SimM (World × Stats) := do
   if kind < 22 then return feed w { st with acts := st.acts + 1 } i (← click)
   else if kind < 37 then return feed w st i .tick
   else if kind < 39 then return feed w st i (.online !w.tabs[i]!.online)
+  else if kind < 41 then
+    -- the rogue id sends a request of its own making: any position, a first sequence number at
+    -- or near the one the sequencer expects, messages of any kind (its response goes nowhere)
+    let next := w.srv.seq.next.getD rogue 0
+    let first ← match (← below 3) with
+      | 0 => pure next
+      | 1 => pure (next + 1)
+      | _ => below (next + 2)
+    let mut lines := [s!"{rogue} {← below (w.srv.seq.log.size + 2)} {first} {w.srv.epoch}"]
+    for _ in [0:(← below 3) + 1] do
+      lines := lines ++ [← (do if (← chance 1 4) then pure junk[(← below (junk.size - 1))]! else genMsg)]
+    let (w, st, _) := serve w st { tab := w.tabs.size, url := "sync", body := "\n".intercalate lines, k := fun _ => .tick }
+    return (w, { st with rogueRequests := st.rogueRequests + 1 })
   else if kind < 64 then
     -- a request reaches the sequencer (two times in three the oldest), or fails on the way
     if w.toServer.isEmpty then return (w, st)
@@ -563,7 +606,8 @@ def checkpoint (w : World) (st : Stats) : World × Stats := Id.run do
 
 def runWorld (epoch steps : Nat) (st : Stats) : SimM Stats := do
   let (w, st) := World.new epoch 5 st
-  let mut w := w
+  -- the sequencer has given the rogue its id already; the five tabs get the next ones
+  let mut w := { w with srv := { w.srv with ids := rogue } }
   let mut st := st
   for e in [0:steps] do
     (w, st) ← step w st
@@ -571,6 +615,7 @@ def runWorld (epoch steps : Nat) (st : Stats) : SimM Stats := do
   for m in w.tabs do
     st := { st with syncs := st.syncs + m.syncs, replays := st.replays + m.replays, errors := st.errors + m.errors }
   return { st with worlds := st.worlds + 1, accepted := st.accepted + w.srv.accepted, ignored := st.ignored + w.srv.ignored,
+                   rogueEntries := st.rogueEntries + countOwn rogue w.srv.seq.log.toList,
                    logTotal := st.logTotal + w.srv.seq.log.size,
                    hash := fnv (fnv st.hash (replay w.srv.seq.log.toList).render) (toString w.srv.seq.log.size) }
 
@@ -586,11 +631,13 @@ def Stats.exercised (st : Stats) : List (String × Nat) :=
    ("requests that failed on the way", st.failedBefore), ("responses lost after the sequencer acted", st.lostAfter),
    ("error pages", st.errorPages), ("waiting requests answered because the log grew", st.woken),
    ("waiting requests answered because their time was up", st.timedOut),
-   ("replays over other tabs' entries", st.replays), ("failed requests counted by the tabs", st.errors)]
+   ("replays over other tabs' entries", st.replays), ("failed requests counted by the tabs", st.errors),
+   ("log entries of the rogue id", st.rogueEntries)]
 
 def Stats.report (st : Stats) : IO Unit := do
   IO.println s!"  {st.worlds} rooms of 5 tabs, {st.steps} steps, {st.acts} clicks, {st.requests} requests, {st.logTotal} log entries"
   IO.println s!"  ops accepted {st.accepted}, sent again and ignored {st.ignored}; requests failed on the way {st.failedBefore}, responses lost {st.lostAfter}, error pages {st.errorPages}"
+  IO.println s!"  the rogue id: {st.rogueRequests} requests of its own making, {st.rogueEntries} log entries"
   IO.println s!"  waiting requests held {st.held}: {st.woken} answered because the log grew, {st.timedOut} because their time was up"
   IO.println s!"  the tabs counted {st.syncs} replies applied, {st.replays} replays over other tabs' entries, {st.errors} failed requests"
   IO.println s!"  sheets checked {st.views}; checkpoints {st.checkpoints}, {st.rounds} rounds of fair delivery in all; failed checks {st.fails.count}"
