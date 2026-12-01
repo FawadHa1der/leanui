@@ -130,7 +130,7 @@ function replay(sessions) {
 
 // The name checks of one batch: a document with each rendering in a container of its own, written
 // by page.setContent, which runs its scripts and its event handlers like a page that was fetched.
-// Six of the hostile names hold markup that sets window.__pwned: a script, an image whose `onerror`
+// Eight hostile names hold markup that sets window.__pwned: a script, an image whose `onerror`
 // runs when it fails to load, an `svg` with `onload`. The controls are a script and such an image,
 // written on purpose as the last of their kind in the document: window.__pwned is read only after
 // both ran, and if they do not run, this cannot tell that nothing else did (the check fails).
@@ -188,10 +188,11 @@ for (const engine of engines) {
   console.log(`  ${namedResults.length} renderings of views with hostile names, loaded as documents: ${ran.length ? "window.__pwned WAS SET" : "window.__pwned stayed unset"}, ` +
     `${namedResults.length - inexact.length} parsed to exactly the view without those names; parser model agrees on ${namedResults.length - offModel.length}/${namedResults.length}`);
   for (const b of ran.slice(0, 4)) console.log(`  HOSTILE NAME RAN: window.__pwned = ${b.pwned} in the document of cases ${b.results[0].case} to ${b.results[b.results.length - 1].case}`);
+  if (!named.length) console.log("  the corpus holds no name checks (leanui-props --only corpus writes them), so no hostile name was tried");
   if (blind.length) console.log(`  the controls did not run in ${blind.length} of ${names.length} documents, so a hostile name that ran there would not have been seen`);
   for (const u of inexact.slice(0, 4)) console.log(`  NAME CHECK case ${u.case}${u.hazards.length ? ` (${u.hazards[0]})` : ""}: ${u.html}\n     got  ${u.got}\n     view ${u.view}`);
   for (const u of offModel.filter((r) => r.exact).slice(0, 4)) console.log(`  MODEL WRONG case ${u.case} (names): ${u.html}\n     got   ${u.got}\n     model ${u.model}`);
-  if (ran.length || blind.length || inexact.length || offModel.length) allOk = false;
+  if (!named.length || ran.length || blind.length || inexact.length || offModel.length) allOk = false;
   // attribute a model/browser disagreement to a hazard class only when the tree has one class
   const unmodeled = {};
   for (const r of modelWrong) {

@@ -471,14 +471,18 @@ partial def invalidNames : T → Nat
       (attrs.filter fun | .attr n _ | .prop n _ => !Ssr.validAttrName n | _ => false).size
 
 /-- The name check, two ways. Render's check (on UTF-8 bytes) and the tests' statement of the
-rule (on characters) must agree on the strings `c`, `ac`, `ca` and `acb`, for every character `c`
-below U+0300 and a few above. And a view with hostile and unusual names must parse back to
-exactly `Ssr.underPolicy` of it: no element and no attribute beyond the view's valid ones, and
-all of those. Returns the number of views, the hostile names in them, and the failures. -/
+rule (on characters) must agree for every character `c` below U+0300 and a few above, on the
+strings `c`, `ac`, `ca` and `acb`, on `c` right after a character of two, three and four UTF-8
+bytes, and on `c` 60 and 300 bytes into a name. And a view with hostile and unusual names must
+parse back to exactly `Ssr.underPolicy` of it: no element and no attribute beyond the view's valid
+ones, and all of those. Returns the number of views, the hostile names in them, and the failures. -/
 def nameChecks (o : Opts) : IO (Nat × Nat × Array String) := do
   let mut fails : Array String := #[]
+  let long := "".pushn 'a' 60
+  let longer := "".pushn 'a' 300
   for c in (List.range 0x300 ++ [0x2028, 0x3000, 0xFEFF, 0xFFFD, 0x1F600]).map Char.ofNat do
-    for s in [s!"{c}", s!"a{c}", s!"{c}a", s!"a{c}b"] do
+    for s in [s!"{c}", s!"a{c}", s!"{c}a", s!"a{c}b", s!"é{c}", s!"aé{c}b", s!"a€{c}", s!"a😀{c}",
+        s!"{long}{c}b", s!"{longer}{c}b"] do
       if tagNameOk s != Ssr.validTagName s then
         fails := fails.push s!"tagNameOk {s.quote} is {tagNameOk s}, the rule says {Ssr.validTagName s}"
       if attrNameOk s != Ssr.validAttrName s then

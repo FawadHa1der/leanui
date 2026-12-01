@@ -292,8 +292,9 @@ runtime claims them, given the hydration buffer of `mount`, and compared with th
 Text and attribute values are escaped; a name cannot be, so `Html.render` checks it. A tag name is
 written only if it starts with an ASCII letter and contains no tab, line feed, form feed, carriage
 return, space, `/`, `>` or NUL; an attribute or property name only if it is not empty and contains
-none of those and no `=`, `"`, `'` or `<` (`tagNameOk`, `attrNameOk`: the HTML parser reads such a
-name back as one name). An attribute or property with any other name is left out, and an element
+none of those and no `=`, `"`, `'` or `<` (`tagNameOk`, `attrNameOk`: the HTML tokenizer reads such
+a name back as one name, with ASCII upper case lowered; tree construction, which comes after it, is
+not part of this check). An attribute or property with any other name is left out, and an element
 with any other tag name is written as `x-invalid`, with its attributes and children. This is a check
 with tests, not a proof: exact outputs (`tests/Main.lean`), random views with hostile names rendered
 and read back by the tests' parser model (`leanui-props`, suite `ssr`), and such renderings loaded

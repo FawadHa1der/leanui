@@ -162,8 +162,9 @@ def parse (html : String) : Except String (Array PNode) := do
       stack := pushKid stack.pop (.elem top.tag top.attrs top.kids)
       i := j + 1
       continue
-    -- start tag (a `<` before anything but a letter would be text in a browser; Render never
-    -- writes one)
+    -- start tag. This `<` is not in `</` or `<!--`, and a browser too starts a tag at it only if
+    -- an ASCII letter follows: before `!` or `?` it begins something else, such as a comment, and
+    -- before anything else it is text. Render never writes a `<` in such a place.
     let mut j := i + 1
     if !(j < b.size && isLetterByte b[j]!) then throw s!"malformed tag at byte {i}"
     while j < b.size && !endsTagName b[j]! do j := j + 1
@@ -363,9 +364,10 @@ partial def hazards (t : T) (ancestors : List (Ns × String) := []) : Array Stri
 
 /-! ## Names
 
-`LeanUI.Render` writes a tag or attribute name only if the HTML parser reads it back as that one
-name (`tagNameOk`, `attrNameOk`). This is the same rule written again, on characters where Render
-checks UTF-8 bytes, so that the tests compare two statements of it. -/
+`LeanUI.Render` writes a tag or attribute name only if the HTML tokenizer reads it back as one
+name, with ASCII upper case lowered (`tagNameOk`, `attrNameOk`). This is the same rule written
+again, on characters where Render checks UTF-8 bytes, so that the tests compare two statements
+of it. -/
 
 /-- White space in the HTML parser (a carriage return becomes a line feed before anything else). -/
 private def isHtmlSpace (c : Char) : Bool := c == '\t' || c == '\n' || c == '\x0c' || c == '\r' || c == ' '
