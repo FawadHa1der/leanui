@@ -224,7 +224,8 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
     </p>
     <p class="switch" if={!st.lost}>
       <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>.{" "}
-      Switch this tab offline, do something, and switch it back: what you did waits in this tab and is sent then.
+      This switch is the tab's own, not your network. Switch it off, do something, and switch it
+      back: what you did waits in this tab and is sent then.
     </p>
     <p id="status">
       Log entries this tab has read: <span id="seen">{st.seen}</span>.{" "}
