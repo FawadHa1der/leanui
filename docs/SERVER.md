@@ -155,7 +155,8 @@ With session threads blocked on `Std.CloseableChannel` receives, every idle sess
 every task the HTTP server finished: a trivial request took 0.30 ms with no sessions, 0.89 ms with
 8 idle ones, 2.0 ms with 40 and 3.7 ms with 168. So a `Mailbox` is a queue with its *own*
 condition variable (`Std.Mutex` + `Std.Condvar`); with it, 168 idle sessions leave the request at
-0.37 ms.
+0.37 ms. The thread that calls `serve` waits for the shutdown in the same way and for the same
+reason (`blockOn`; "CPU per request" below).
 
 ### Lifecycle
 
@@ -324,7 +325,7 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
 - protocol errors (400/409/410 with log bodies), lifecycle (lazy start, both caps, expiry, the
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
-  HEAD, 400/404/413);
+  HEAD, 400/404/413); `blockOn`'s values and errors;
 - the CLI's options and scaffold; the measurements above.
 
 Browser (`node tests/browser/server.mjs [chromium|firefox|all]`, under the host browser lock,
@@ -371,16 +372,18 @@ and 1764 requests/s (the two runs above; about 1500 events/s at `3f78206`).
 
 ### CPU per request
 
-At `657c44c`, on a 4-vCPU cloud VM with Lean 4.34.0, a request for a trivial route on a kept-alive
-connection costs the server process about 335 `futex` calls, and so does a server that is one
-handler written directly on `Std.Http` (338 calls, 0.95 of the CPU time): the cost is in the
-standard library, not in `LeanUI.Server`. For each request `Std.Http`'s connection loop queues
-about 33 tasks to the task manager's worker threads (in `Std.Async` whatever follows an `await`
-that has to wait runs as a new task, and `Selectable.one` adds one for each event source it waits
-on) and interrupts the libuv loop thread about 11 times to take its lock, which puts five sixths
-of the calls on the task manager's lock and condition variables and one sixth on the libuv loop's;
-the `Std.Http` server measures the same on Lean 4.36.0, and a quarter less on 4.37.0-rc1. The CPU
-time (2.0 ms a request on that VM; CI machine, to be re-measured on the reference Mac) is mostly
-the price of waking threads on other CPUs: confined to one CPU (`taskset -c 0`) the same server
-makes about as many calls in a fifth of the CPU time, and under a quota of a quarter of a CPU it
-then serves five times as many requests a second.
+`serve` waits for the shutdown on a condition variable of its own (`blockOn`), not in
+`Async.block`: that is a `Task.get`, which every task that ends in the process wakes (as with the
+mailboxes above), and at `657c44c`, waiting there, the thread that called `serve` was woken 22
+times per request (a trivial route on a kept-alive connection, 4-vCPU cloud VM, Lean 4.34.0: 339
+`futex` calls per request before and 219 after, in 0.70 of the CPU time). What is left is in the
+standard library, not in `LeanUI.Server`: a server that is one handler written directly on
+`Std.Http`, its main thread waiting the same way, makes 218 calls per request, because for each
+request `Std.Http`'s connection loop queues over 30 tasks to the task manager's worker threads
+(in `Std.Async` whatever follows an `await` that has to wait runs as a new task, and
+`Selectable.one` adds one for each event source it waits on) and interrupts the libuv loop thread
+11 times to take its lock; Lean 4.36.0 measures the same, 4.37.0-rc1 a quarter fewer calls. The
+CPU time (1.3 ms a request on that VM; CI machine, to be re-measured on the reference Mac) is
+mostly the price of waking threads on other CPUs: confined to one CPU (`taskset -c 0`) the same
+server makes as many calls in less than a quarter of the CPU time, and under a quota of a quarter
+of a CPU it then serves almost five times as many requests a second.

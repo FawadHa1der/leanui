@@ -1,5 +1,6 @@
 module
 public import Std.Http
+public import Std.Sync
 public import Std.Async.Signal
 public import LeanUI.Server.Http
 /-!
@@ -9,7 +10,8 @@ The adapter between LeanUI's transport-independent `Req`/`Res` and Lean 4.34's H
 it reads the request body (up to `maxBody`; larger requests get `413`), runs the route, converts
 the response, and logs one line per request. `serve` binds, prints the URL, and shuts down
 cleanly on `SIGINT`/`SIGTERM` (running `onShutdown` first, which is where sessions are closed:
-their threads would otherwise keep the process alive).
+their threads would otherwise keep the process alive). Until then it waits on a condition variable
+of its own (`blockOn`), where the server's tasks do not wake it.
 -/
 public section
 namespace LeanUI.Server
@@ -127,9 +129,29 @@ def boundPort (s : Std.Http.Server) : Option UInt16 :=
     | .v4 a => a.port
     | .v6 a => a.port
 
+/-- Run `x` and wait for its result, as `Async.block` does, but on a condition variable of the
+calling thread's own.
+
+`Async.block` waits in `Task.get`, that is on the task manager's one condition variable, which is
+notified whenever any task in the process ends (the runtime property that also shaped `Mailbox`).
+A thread that waits there while a server runs is woken by the tasks of every request, 22 times
+per request, and each time takes the task manager's mutex from the threads that serve the
+request: 0.3 of the server's CPU time on a 4-vCPU machine (`docs/SERVER.md`, "CPU per request").
+Here it is woken once, by the result. The task manager does not know that the thread is blocked,
+so call this from the main thread or a dedicated one, not from a task of the thread pool. -/
+def blockOn (x : Async α) : IO α := do
+  let result ← Std.Mutex.new (none : Option (Except IO.Error α))
+  let ready ← Std.Condvar.new
+  BaseIO.chainTask (← x.asTask) fun r => do
+    result.atomically (set (some r))
+    ready.notifyAll
+  let r ← result.atomicallyOnce ready (return (← get).isSome) get
+  IO.ofExcept (r.getD (.error (.userError "blockOn: woken without a result")))
+
 /-- Serve `route` until `SIGINT` or `SIGTERM`; then run `onShutdown` (close sessions, stop
-background tasks) and stop accepting connections. -/
-def serve (cfg : Config) (route : Route) (onShutdown : IO Unit := pure ()) (banner := true) : IO Unit := Async.block do
+background tasks) and stop accepting connections. Blocks the calling thread until then (as
+`blockOn` does: call it from the main thread or a dedicated one). -/
+def serve (cfg : Config) (route : Route) (onShutdown : IO Unit := pure ()) (banner := true) : IO Unit := blockOn do
   let srv ← listen cfg route
   let port := (boundPort srv).getD cfg.port
   if banner then IO.println s!"[leanui] listening on http://{cfg.host}:{port}/"
