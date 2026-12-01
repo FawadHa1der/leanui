@@ -306,6 +306,16 @@ jobs:
           grep -qi '^content-type: text/javascript' "$RUNNER_TEMP/iris-lib.headers"
           grep -qi '^content-encoding: br' "$RUNNER_TEMP/iris-lib.headers"
           node iris/test/page.mjs http://127.0.0.1:8080/ chromium
+          # the shared sheet: the page, its app, and the two requests of its room (docs/SYNC.md):
+          # `join` answers an id, a secret and an epoch, and a `sync` made from them that sends
+          # nothing and asks for the log from its start is answered 200, with that epoch and start
+          curl -fsS http://127.0.0.1:8080/together/ | grep -q "Who does which shift?"
+          curl -fsS -o /dev/null http://127.0.0.1:8080/together/app.wasm
+          read -r id secret epoch <<< "$(curl -fsS -X POST http://127.0.0.1:8080/together/join)"
+          [[ "$id" =~ ^[0-9]+$ && "$secret" =~ ^[0-9]+$ && "$epoch" =~ ^[0-9]+$ ]]
+          status=$(curl -sS -o "$RUNNER_TEMP/sync.txt" -w '%{http_code}' -X POST --data-binary "$epoch $id $secret 0 0" http://127.0.0.1:8080/together/sync)
+          [ "$status" = 200 ]
+          [ "$(head -n 1 "$RUNNER_TEMP/sync.txt")" = "$epoch 0" ]
           tar -C deploy/cloudflare -czf "$RUNNER_TEMP/site-container.tgz" site
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

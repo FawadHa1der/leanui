@@ -7,7 +7,8 @@
 #   demo at /roster/: the app and its verify page, with the Feasible preset's receipt, notarized
 #   here; the site has no notary), dist/iris/ (the verified-threads page at /iris/: what its
 #   index.html loads, without iris/build.sh's native/, wasm/, gen/c/ and rt/browser/index.html),
-#   and the files it serves from the repository:
+#   dist/together/ (the shared sheet at /together/: the app; the server itself answers its `join`
+#   and `sync` requests, docs/SYNC.md), and the files it serves from the repository:
 #   examples/site/{site.css,benchmarks.json} and runtime/leanui.js.
 # Every .wasm, .js, .mjs, .irpkg (lean-vir's IR packages, which shrink about 8:1), .ndjson and
 # .json file gets brotli (quality 11) and gzip siblings, which the server sends to clients that
@@ -17,7 +18,8 @@
 # and lean.wasm keeps the siblings it came with (brotli 9: 11 would take 4 more minutes for 1.6 MB).
 # Needs `lake build leanui-site leanui-roster`, `tools/build-app.sh SiteApp site`,
 # `tools/build-app.sh EditorApp editor`, `tools/build-app.sh VideoApp editor/video`,
-# `tools/build-app.sh RosterApp roster`, `bench/race/build.sh`, `roster/verify/build.sh` and
+# `tools/build-app.sh RosterApp roster`, `tools/build-app.sh TogetherApp together`,
+# `bench/race/build.sh`, `roster/verify/build.sh` and
 # `iris/build.sh` (which say what they need; CI's test job downloads dist/iris from the iris job)
 # first, and Lean 4.35 for the receipt (roster/README.md). On a Mac this stages a macOS binary,
 # which the linux/amd64 image cannot run: CI stages from its Linux build.
@@ -26,7 +28,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT="$ROOT/deploy/cloudflare/site"
 for f in .lake/build/bin/leanui-site dist/site/app.wasm dist/site/app.js dist/site/leanui.js dist/editor/app.wasm \
          dist/editor/index.html dist/editor/video/app.wasm dist/race/index.html dist/race/life/vir/app.json \
          .lake/build/bin/leanui-roster dist/roster/app.wasm dist/roster/verify/checker.wasm \
-         dist/iris/index.html dist/iris/gen/manifest.json; do
+         dist/iris/index.html dist/iris/gen/manifest.json dist/together/app.wasm dist/together/index.html; do
   [ -f "$ROOT/$f" ] || { echo "missing $f (see the comment at the top of this script)" >&2; exit 2; }
 done
 rm -rf "$OUT" && mkdir -p "$OUT/dist" "$OUT/examples/site" "$OUT/runtime"
@@ -36,6 +38,7 @@ cp -R "$ROOT/dist/editor" "$OUT/dist/editor"
 cp -R "$ROOT/dist/race" "$OUT/dist/race"
 cp -R "$ROOT/dist/roster" "$OUT/dist/roster"
 cp -R "$ROOT/dist/iris" "$OUT/dist/iris"
+cp -R "$ROOT/dist/together" "$OUT/dist/together"
 (cd "$OUT/dist/iris" && rm -rf native wasm gen/c rt/browser/index.html)
 mkdir -p "$OUT/dist/roster/receipts"
 (cd "$ROOT" && .lake/build/bin/leanui-roster --notarize-sample "$OUT/dist/roster/receipts/feasible.ndjson")
