@@ -3,7 +3,7 @@ version = "0.1.0"
 defaultTargets = ["LeanUI", "LeanUIHost", "LeanUISyntax", "LeanUIKit", "LeanUISync", "LeanUIServer", "LeanUIProofs",
   "LeanUITesting", "Examples", "leanui-tests", "leanui-props", "leanui-syntax-tests", "leanui-kit-tests",
   "leanui-server-tests", "leanui", "leanui-demo-server", "leanui-perf", "leanui-todomvc-tests", "leanui-site", "leanui-roster", "leanui-notes-tests",
-  "leanui-editor-tests", "leanui-editor-perf"]
+  "leanui-editor-tests", "leanui-editor-perf", "leanui-sync-tests"]
 
 # The runtime core every app links.
 [[lean_lib]]
@@ -106,6 +106,12 @@ root = "RosterServer"
 [[lean_exe]]
 name = "leanui-notes-tests"
 root = "tests.Notes"
+
+# Shared state by replay: the simulation (a sequencer, several tabs, a network that reorders,
+# repeats and replays stale replies).
+[[lean_exe]]
+name = "leanui-sync-tests"
+root = "tests.Sync"
 
 # The photo editor's image-processing core (examples/Editor): tests, and a native benchmark.
 [[lean_exe]]
