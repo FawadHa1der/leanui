@@ -23,8 +23,9 @@ The fixed scenarios:
   given, a wrong secret, an old epoch, bodies that are malformed, too large or carry huge
   numbers, requests replayed and reordered, a tab far ahead or far behind), and at each limit
   (ids, log length, held requests, entries per reply).
-* **forged request**: the forgery the spike showed (one request under another tab's id makes that
-  tab's pending change vanish) is refused, and the victim's change reaches the log.
+* **forged request**: a request under another tab's id. Before requests carried a secret, one
+  such request made that tab's pending change vanish. It is refused, and the victim's change
+  reaches the log.
 * **long offline**: a client with 1,100 pending messages catches up over several round trips;
   the real program, offline for 1,100 clicks, keeps `maxPending` of them, says that its queue is
   full, and catches up as well.
@@ -1138,8 +1139,9 @@ def room : IO Unit := do
   IO.println "room: ok (hostile requests refused with the room unchanged; replayed, reordered, far ahead, far behind; the limits)"
 
 open Prog in
-/-- The forgery the spike showed: one request under another tab's id made that tab's pending
-change vanish. Now it is refused, and the victim's change reaches the log. -/
+/-- A forged request under another tab's id. Before requests carried a secret, one such request
+made that tab's pending change vanish. Now it is refused, and the victim's change reaches the
+log. -/
 def forged : IO Unit := do
   let lim : Limits := {}
   let (r, v) := open_ Together.app lim { epoch := 856099317 }
@@ -1148,7 +1150,7 @@ def forged : IO Unit := do
   let (r, v, _) := tell Together.app lim r v (.online false)
   let (r, v, _) := tell Together.app lim r v (.ui (.take 0))
   expectEq ((Together.app.shown v).render, v.status.pending, r.seq.log.size) ("0: 1; 1: ; 2: ; 3: ", 1, 0) "offline, her click is pending"
-  -- the spike's request, "1 0 0 <epoch>" then "t 3 mallory", in today's format: under her id, with every secret but hers
+  -- a request under her id that takes a seat, with every secret but hers
   for guess in [0, 1, v.secret + 1, v.secret - 1, 856099317] do
     let body := Proto.encodeRequest { epoch := r.epoch, id := 1, secret := guess, start := 0, firstSeq := 0, msgs := ["t 3"] }
     let (r', a) := r.sync lim body false
