@@ -102,9 +102,10 @@ What stays in the tab is the shift its visitor last asked for, until their next 
 clear. With it the page can say that a request left its visitor without the seat (`missed`).
 
 What the view decides is in three pure functions, `canSend`, `row` and `missed`, and the view
-reads the sheet through them only. `examples/TogetherProofs.lean` has theorems about their values
-for the sheet the program shows after every list of its messages. That a browser draws those
-values is not proved: `tests/browser/together.mjs` checks it. -/
+reads the sheet through `row` and `missed` only (`view_reads` in `examples/TogetherProofs.lean`).
+That module has theorems about their values for the sheet the program shows after every list of
+its messages. That a browser draws those values is not proved: `tests/browser/together.mjs`
+checks it. -/
 
 inductive Ui where
   | take (k : Nat)

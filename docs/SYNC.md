@@ -538,11 +538,12 @@ the view computes it (`Together.missed`): once nothing of the tab is pending and
 holds no seat in the shift they last asked for, the page says so, and names the reasons there
 can be.
 
-**What the view decides** is in three pure functions, and the view reads the sheet through them
-only: `canSend` (the tab has joined, its log is not lost and its queue has room; otherwise the
-program drops what a button sends, so every button is disabled), `row` (of one shift: who holds
-its seats, how many it has, whether this visitor holds one, whether "Take a seat" and "Leave"
-are enabled) and `missed`. That `canSend` is the program's own rule is tested, not proved.
+**What the view decides** is in three pure functions, and the view reads the sheet through the
+last two only (`view_reads`): `canSend` (the tab has joined, its log is not lost and its queue
+has room; otherwise the program drops what a button sends, so every button is disabled), `row`
+(of one shift: who holds its seats, how many it has, whether this visitor holds one, whether
+"Take a seat" and "Leave" are enabled) and `missed`. That `canSend` is the program's own rule is
+tested, not proved.
 
 **Proved** (`examples/TogetherProofs.lean`, under the same axiom check as section 5). `shownRow
 flags msgs k` is `row` of the status and the sheet the program hands to its view after `init
@@ -550,6 +551,7 @@ flags` and the messages `msgs`: what the view is given to draw of shift `k`.
 
 | Theorem | Statement |
 |---|---|
+| `view_reads` | With the same local state and the same status, two sheets that have the same `row` for every shift and the same `missed` give the same `Html`: the view reads the sheet through those values only. |
 | `page_seats_le` | For every flags string, every list of the program's messages and every shift, the row has at most as many visitors as seats. |
 | `page_one_seat` | For every such list, no visitor id is twice in the row of a shift, and none is in the rows of two shifts. |
 | `page_take` | Where the row enables "Take a seat", the sheet the program shows has a free seat in that shift, and the tab has an id that holds no seat on that sheet. |

@@ -259,8 +259,9 @@ function `update`, so an invariant is a theorem about every sequence of messages
 * Together (`examples/TogetherProofs.lean`), a sheet several visitors share: no shift has more
   people than seats and no visitor id holds two seats, after every list of (sender, message)
   entries, and so for the sheet its program hands to its view after every list of the program's
-  messages (section 8). And about its page (`/together/` on the site), for what the view is given
-  to draw after every list of the program's messages: no row has more visitors than seats
+  messages (section 8). And about its page (`/together/` on the site): the view reads the sheet
+  through two functions only (`view_reads`), and for their values after every list of the
+  program's messages: no row has more visitors than seats
   (`page_seats_le`); no visitor id is twice in a row or in two rows (`page_one_seat`); "Take a
   seat" is enabled only where the tab's own sheet has a free seat and its visitor holds none
   (`page_take`), and "Leave" only where its visitor holds a seat (`page_leave`). When the page

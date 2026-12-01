@@ -36,6 +36,7 @@ What the page renders (the last section). These are about the values `Together.v
 draw, after every list of the program's messages. They are not about the DOM a browser builds
 from them: `tests/browser/together.mjs` checks that.
 
+* `view_reads`: the view reads the sheet through `Together.row` and `Together.missed` only.
 * `page_seats_le`, `page_one_seat`: no row has more visitors than seats, and no visitor id is in
   two seats.
 * `page_take`, `page_leave`: "Take a seat" is enabled only where the tab's own sheet has a free
@@ -161,10 +162,19 @@ theorem take_seated_noop (who k : Nat) (s : State) (h : who ∈ holders s) :
 
 /-! ## What the page renders
 
-`Together.view` reads the sheet through `Together.row` and `Together.missed` only, and
-`LeanUI.Sync.Shared.view_eq` says which sheet and which status the program hands to it. So
+`Together.view` reads the sheet through `Together.row` and `Together.missed` only (`view_reads`),
+and `LeanUI.Sync.Shared.view_eq` says which sheet and which status the program hands to it. So
 `shownRow` below is what the view is given to render of one shift. The theorems are about these
 values, not about the DOM a browser builds from them. -/
+
+/-- **The view reads the sheet through `row` and `missed` only.** With the same local state and
+the same status, two sheets that have the same rows and the same `missed` give the same `Html`.
+So whatever the view draws of the sheet, it draws from those values. -/
+theorem view_reads (asked : Option Nat) (s s' : State) (st : Status)
+    (hrow : ∀ k, row st s k = row st s' k) (hmissed : missed asked s st = missed asked s' st) :
+    Together.view asked s st = Together.view asked s' st := by
+  have h : (fun k => (k, row st s k)) = (fun k => (k, row st s' k)) := funext fun k => by rw [hrow k]
+  simp only [Together.view, h, hmissed]
 
 /-- The row of shift `k` that the page's view is given after `init flags` and the program's
 messages `msgs`. -/
@@ -280,6 +290,8 @@ theorem take_missed (who k : Nat) (s : State) (post : List (Nat × Seats.Msg))
   have hlt : (taken k s).length < cap k := by omega
   simp [step, hlt, hseated]
 
+/-- info: 'Together.Proofs.view_reads' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms view_reads
 /-- info: 'Together.Proofs.page_seats_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms page_seats_le
 /-- info: 'Together.Proofs.page_one_seat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
