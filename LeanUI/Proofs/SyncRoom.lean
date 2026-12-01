@@ -423,7 +423,7 @@ theorem epoch_le_run (lim : Limits) (st : Room) (rs : List Req) : st.epoch ≤ (
 with that id and that secret. -/
 def Req.Carries (j secret : Nat) : Req → Prop
   | .sync body => ∃ q, Proto.decodeRequest body = some q ∧ q.id = j ∧ q.secret = secret
-  | .join _ => False
+  | _ => False
 
 /-- **Without the secret of id `j`, a request leaves `j`'s entries alone.** Let `secret` be the
 secret of id `j`. A request that does not carry it under id `j` (a join, or a sync request with
