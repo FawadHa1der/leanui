@@ -76,7 +76,7 @@ async function startServer() {
   }
 }
 async function stopServer() {
-  if (server.exitCode !== null || server.signalCode !== null) return;
+  if (!server || server.exitCode !== null || server.signalCode !== null) return;
   const gone = new Promise((r) => server.once("exit", r));
   server.kill("SIGTERM");
   await gone;
