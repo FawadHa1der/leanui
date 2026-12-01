@@ -12,9 +12,9 @@
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
-// JavaScript (`replay`). Once it sends what no button of the page sends: a second take. Whenever every tab is online, has read the whole log and has
-// nothing unconfirmed, every tab must show that replay, and the log must hold each tab's clicks once
-// and in order (`checkpoint`).
+// JavaScript (`replay`). Whenever every tab is online, has read the whole log and has nothing
+// unconfirmed, every tab must show that replay, and the log must hold each tab's clicks once and in
+// order (`checkpoint`). Once the test's visitor sends what no button of the page sends: a second take.
 //
 // The waits are on conditions, with timeouts. The pauses between random clicks are under 100 ms.
 import { spawn } from "node:child_process";
