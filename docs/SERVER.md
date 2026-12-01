@@ -32,6 +32,7 @@ library also serves static files, and the `leanui` command builds, scaffolds and
 | `LeanUI.Server.Page` | the HTML document around a rendered view, and the boot script |
 | `LeanUI.Server.Session` | the remote protocol, session actors, the session table |
 | `LeanUI.Server.Site` | `program`: serve a `Program` at a URL in every mode |
+| `LeanUI.Server.Sync` | `SyncRoom`: the route of a room of shared state (`join`, `sync`, `wait` with long poll); [SYNC.md](SYNC.md) |
 | `LeanUI.Server.Run` | the `Std.Http` adapter, `serve`, clean shutdown on signals |
 | `LeanUI.Server.Testing` | a native browser stand-in for server-driven pages (not in the umbrella) |
 | `LeanUI.Server.Cli` | the `leanui` command (`cli/Main.lean` calls it) |
@@ -304,6 +305,9 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
   HEAD, 400/404/413);
+- the route of a room of shared state, with real waiting: the statuses, a held request that is
+  woken, one that times out, one beyond the cap, one held by a room that starts over, eight
+  readers and a writer at once;
 - the CLI's options and scaffold; the measurements above.
 
 Browser (`node tests/browser/server.mjs [chromium|firefox|all]`, under the host browser lock,

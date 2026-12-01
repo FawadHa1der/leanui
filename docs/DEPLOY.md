@@ -18,7 +18,8 @@ this job downloads it into `dist/iris` before step 6.
 2. **Native**: `lake build` (the `.lake/build` cache makes it incremental; after a `lakefile.toml`
    change it starts from the newest build of the same toolchain), then every test
    executable: `leanui-tests`, `leanui-props`, `leanui-syntax-tests`, `leanui-kit-tests`,
-   `leanui-server-tests`, `leanui-todomvc-tests`, `leanui-notes-tests`, `leanui-editor-tests`.
+   `leanui-server-tests`, `leanui-todomvc-tests`, `leanui-notes-tests`, `leanui-editor-tests`,
+   `leanui-sync-tests`.
 3. **wasm64**: `toolchain/image.sh` builds the emsdk image from the fork's
    `docker-wasm64/Dockerfile` at the pinned commit. `toolchain/build-archives.sh` builds the
    single-threaded runtime archives (about half an hour on a hosted runner, then cached until
