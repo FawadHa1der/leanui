@@ -576,8 +576,9 @@ log and replays it with the sheet's rules written a second time, in JavaScript.
 * Whenever every tab is online, has read the whole log and has nothing pending, every tab shows
   the replay of the log, and the log holds each tab's clicks once and in order.
 * Scripted: a visitor that is not the page and asks for a second seat and for a seat in a shift
-  that does not exist, which no button sends; a take; a tab switched offline, whose change waits
-  and which reads nothing; two tabs that ask for the last seat of a shift before either request
+  that does not exist, which no button sends; a take in the shift where that visitor sits (the
+  two show in the order they took their seats); a tab switched offline, whose change waits and
+  which reads nothing; two tabs that ask for the last seat of a shift before either request
   is in the log (one gets it, the other is told); a clear; a tab that asks for a seat another tab
   has taken, looked at while its request is unconfirmed (it is not told yet) and after; a tab
   that has not joined yet; a queue of 500; three minutes without input, with the page's clock

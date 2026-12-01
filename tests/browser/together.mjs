@@ -321,15 +321,17 @@ try {
 
   // ---- what no button sends: a visitor asks for a seat, for a second one, and for one in a shift
   // that does not exist. It holds the first one, on every tab ----
-  await probe.send("t 3", "t 2", "t 9");
+  await probe.send("t 1", "t 2", "t 9");
   sheet = await checkpoint("a visitor asked for three seats", tabs);
-  check("it holds the first of them, and no other", same(sheet, [[], [], [], [probe.id]]), sheet);
-  await probe.send("l");
+  check("it holds the first of them, and no other", same(sheet, [[], [probe.id], [], []]), sheet);
 
-  // ---- a take shows in the other tabs ----
+  // ---- a take shows in the other tabs, after the seat that was taken before it ----
   await click(A, "#take-1");
   sheet = await checkpoint("A took a seat", tabs);
-  check("A's seat is on every tab", same(sheet, [[], [A.id], [], []]), sheet);
+  check("A's seat is on every tab, behind the one taken before it", same(sheet, [[], [probe.id, A.id], [], []]), sheet);
+  await probe.send("l");
+  sheet = await checkpoint("the visitor left its seat", tabs);
+  check("only A's seat is left", same(sheet, [[], [A.id], [], []]), sheet);
 
   // ---- the offline switch: B's change waits in B, B reads nothing, and the change is sent when B is back ----
   await setOnline(B, false);
