@@ -1,6 +1,6 @@
 name = "leanui"
 version = "0.1.0"
-defaultTargets = ["LeanUI", "LeanUIHost", "LeanUISyntax", "LeanUIKit", "LeanUIServer", "LeanUIProofs",
+defaultTargets = ["LeanUI", "LeanUIHost", "LeanUISyntax", "LeanUIKit", "LeanUISync", "LeanUIServer", "LeanUIProofs",
   "LeanUITesting", "Examples", "leanui-tests", "leanui-props", "leanui-syntax-tests", "leanui-kit-tests",
   "leanui-server-tests", "leanui", "leanui-demo-server", "leanui-perf", "leanui-todomvc-tests", "leanui-site", "leanui-roster", "leanui-notes-tests",
   "leanui-editor-tests", "leanui-editor-perf"]
@@ -24,6 +24,11 @@ roots = ["LeanUI.Syntax"]
 name = "LeanUIKit"
 roots = ["LeanUI.Router", "LeanUI.Json"]
 
+# Shared state by replay (opt-in for apps): the core, and the sequencer a server runs.
+[[lean_lib]]
+name = "LeanUISync"
+roots = ["LeanUI.Sync", "LeanUI.Sync.Sequencer"]
+
 # The native server (Std.Http): SSR, static files, server-driven sessions.
 [[lean_lib]]
 name = "LeanUIServer"
@@ -32,7 +37,7 @@ roots = ["LeanUI.Server"]
 # Machine-checked properties.
 [[lean_lib]]
 name = "LeanUIProofs"
-roots = ["LeanUI.Proofs.Keyed"]
+roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Sync", "LeanUI.Proofs.SyncSequencer"]
 
 [[lean_lib]]
 name = "LeanUITesting"
