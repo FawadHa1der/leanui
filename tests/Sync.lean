@@ -977,8 +977,9 @@ def formats (rng : Rng) : IO Unit := do
   let steps : List (Nat × Seats.Msg) := [(1, .take 1), (2, .take 1), (3, .take 1), (2, .take 0), (4, .take 0),
       (5, .take 0), (1, .leave), (9, .leave), (3, .take 1), (6, .take 4)]
   expectEq (Seats.machine.run Seats.machine.init steps).render "0: 4; 1: 2, 3; 2: ; 3: " "the sheet's steps"
-  -- a clear by a visitor without a seat empties the sheet; the next take starts it again
+  -- a clear empties the sheet, whether its sender holds a seat or not; the next take starts it again
   expectEq (Seats.machine.run Seats.machine.init (steps ++ [(7, .clear)])).render "0: ; 1: ; 2: ; 3: " "a clear empties the sheet"
+  expectEq (Seats.machine.run Seats.machine.init (steps ++ [(4, .clear)])).render "0: ; 1: ; 2: ; 3: " "a clear takes its sender's seat too"
   expectEq (Seats.machine.run Seats.machine.init (steps ++ [(7, .clear), (4, .take 3)])).render "0: ; 1: ; 2: ; 3: 4" "a take after a clear"
   for m in [Seats.Msg.leave, .clear, .take 0, .take 3, .take 4, .take 1234567] do
     expect ((Seats.dec (Seats.enc m)).map Seats.enc == some (Seats.enc m)) s!"codec round trip of {Seats.enc m}"
@@ -1375,6 +1376,9 @@ def scenarios : IO Unit := do
   let (resumed, cmd) := Together.program.update (.ui .leave) paused
   expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["sync", "wait"] "a click resumes it too, and is sent"
   expect (!resumed.status.paused && resumed.status.pending == 1) "with the click pending"
+  let (resumed, cmd) := Together.program.update (.online true) paused
+  expectEq ((fetches 0 cmd #[]).map (·.url)).toList ["wait"] "so does the offline switch"
+  expect (!resumed.status.paused && ticking resumed) "which counts as input"
   let mut polling := { m with long := false, polling := false, busy := false, idle := 0 }
   for _ in [0 : Sync.idleMs / Sync.pollMs] do
     polling := (Together.program.update .tick polling).1
@@ -1386,10 +1390,13 @@ def scenarios : IO Unit := do
   let (w, st, _) := settle w st 3
   expect (w.tabs.all (·.status.lost)) "after the room started over every tab knows its log is gone"
   expectEq w.srv.room.seq.log.size 0 "a tab of the old epoch puts nothing into the new log"
-  let before := w.toServer.size
+  -- from then on they ask nothing, whatever comes: answers, ticks, input, clicks
+  let requests := st.requests
+  let (w, st, _) := settle w st 3
   let (w, st) := feed w st 0 .tick
   let (w, st) := feed w st 0 (.ui (.take 2))
-  expect (w.toServer.size == before && w.tabs[0]!.client.pending.length == 1 && !ticking w.tabs[0]!) "a tab whose log is gone stops asking and takes no more clicks"
+  expect (st.requests == requests && w.toServer.isEmpty) "a tab whose log is gone stops asking"
+  expect (w.tabs[0]!.client.pending.length == 1 && !ticking w.tabs[0]!) "and takes no more clicks, and its timer stops"
   expectEq st.fails.count 0 "every check on the way"
   IO.println "scenarios: ok"
 
