@@ -435,32 +435,37 @@ def respond : Answer → Option Response
 
 /-- A perfect network for one tab of any shared app: every request the program has issued is
 answered by the room at once (a waiting request too: nothing is held) and its response is fed
-back, until the program issues no more. Returns the room, the tab, and the URLs it asked. -/
-partial def drive {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (m : Sync.Model σ L)
-    (cmd : Cmd (Sync.Msg ι)) : Room × Sync.Model σ L × Array String :=
-  go room m (fetches 0 cmd #[]) #[] 0
-where
-  go (room : Room) (m : Sync.Model σ L) (queue : Array (Req ι)) (urls : Array String) (i : Nat) :
-      Room × Sync.Model σ L × Array String :=
-    if h : i < queue.size then
-      let r := queue[i]
-      let (room, a) := if r.url == "join" then room.join lim (7000 + room.secrets.size) else room.sync lim r.body false
-      let (m, cmd) := app.program.update (r.k ((respond a).getD (failure 500))) m
-      go room m (fetches 0 cmd queue) (urls.push r.url) (i + 1)
-    else (room, m, urls)
+back, until the program issues no more. Returns the room, the tab, and the URLs it asked. A
+program that keeps asking fails the test: on this network every answer comes at once, so a
+request that follows an answer with nothing in it would follow it for ever. -/
+def drive {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (m : Sync.Model σ L)
+    (cmd : Cmd (Sync.Msg ι)) : IO (Room × Sync.Model σ L × Array String) := do
+  let mut room := room
+  let mut m := m
+  let mut queue := fetches 0 cmd #[]
+  let mut urls := #[]
+  for _ in [0:2000] do
+    let some r := queue[urls.size]? | return (room, m, urls)
+    let (room', a) := if r.url == "join" then room.join lim (7000 + room.secrets.size) else room.sync lim r.body false
+    let (m', cmd) := app.program.update (r.k ((respond a).getD (failure 500))) m
+    room := room'
+    m := m'
+    queue := fetches 0 cmd queue
+    urls := urls.push r.url
+  throw (IO.userError "FAILED: the program issued 2,000 requests in a row on a network that answers at once")
 
 /-- One message for the tab, then the perfect network. -/
 def tell {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (m : Sync.Model σ L)
-    (msg : Sync.Msg ι) : Room × Sync.Model σ L × Array String :=
+    (msg : Sync.Msg ι) : IO (Room × Sync.Model σ L × Array String) :=
   let (m, cmd) := app.program.update msg m
   drive app lim room m cmd
 
 /-- A new tab, joined. -/
 def open_ {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : Room) (flags : String := "") :
-    Room × Sync.Model σ L :=
+    IO (Room × Sync.Model σ L) := do
   let (m, cmd) := app.program.init flags
-  let (room, m, _) := drive app lim room m cmd
-  (room, m)
+  let (room, m, _) ← drive app lim room m cmd
+  return (room, m)
 
 /-! ### Rooms of tabs on a network with faults -/
 
@@ -1144,11 +1149,11 @@ made that tab's pending change vanish. Now it is refused, and the victim's chang
 log. -/
 def forged : IO Unit := do
   let lim : Limits := {}
-  let (r, v) := open_ Together.app lim { epoch := 856099317 }
+  let (r, v) ← open_ Together.app lim { epoch := 856099317 }
   expectEq v.status.id (some 1) "the victim joins as Visitor 1"
   -- offline, she takes the Door
-  let (r, v, _) := tell Together.app lim r v (.online false)
-  let (r, v, _) := tell Together.app lim r v (.ui (.take 0))
+  let (r, v, _) ← tell Together.app lim r v (.online false)
+  let (r, v, _) ← tell Together.app lim r v (.ui (.take 0))
   expectEq ((Together.app.shown v).render, v.status.pending, r.seq.log.size) ("0: 1; 1: ; 2: ; 3: ", 1, 0) "offline, her click is pending"
   -- a request under her id that takes a seat, with every secret but hers
   for guess in [0, 1, v.secret + 1, v.secret - 1, 856099317] do
@@ -1163,7 +1168,7 @@ def forged : IO Unit := do
   let (r, a) := r.sync lim (Proto.encodeRequest { epoch := r.epoch, id := 2, secret := 424242, start := 0, firstSeq := 0, msgs := ["t 3"] }) false
   expect (a == .entries { epoch := r.epoch, start := 0, entries := [(2, "t 3")] }) "under its own id it takes a seat for itself"
   -- back online: her click reaches the log and is confirmed
-  let (r, v, _) := tell Together.app lim r v (.online true)
+  let (r, v, _) ← tell Together.app lim r v (.online true)
   expectEq r.seq.log.toList [(2, "t 3"), (1, "t 0")] "her click is in the log, under her id"
   expectEq ((Together.app.shown v).render, v.status.pending, v.status.errors) ("0: 1; 1: ; 2: ; 3: 2", 0, 0) "and on her screen, confirmed"
   IO.println "forged request: ok (refused without her secret; her pending click reached the log)"
@@ -1196,25 +1201,25 @@ def longOffline : IO Unit := do
   expect ((room.seq.log.toList.filter (·.1 == 1)).map (·.2) == texts) "the log holds the 1,100 messages, once and in order"
   expect (c.seen == 1101 && (c.view Seats.wire).seats == (replay room.seq.log.toList).seats) "and the client shows the replay of the log"
   -- the real program: its queue is bounded
-  let (r, m) := open_ Together.app lim { epoch := 5 }
-  let (r, other) := open_ Together.app lim r
-  let (r, m, _) := tell Together.app lim r m (.online false)
-  let (r, m) := (List.range 1100).foldl (init := (r, m)) fun (r, m) k =>
-    let (r, m, _) := tell Together.app lim r m (.ui (if k % 2 == 0 then .take (k / 2 % 4) else .leave))
-    (r, m)
+  let (r, m) ← open_ Together.app lim { epoch := 5 }
+  let (r, other) ← open_ Together.app lim r
+  let (r, m, _) ← tell Together.app lim r m (.online false)
+  let (r, m) ← (List.range 1100).foldlM (init := (r, m)) fun (r, m) k => do
+    let (r, m, _) ← tell Together.app lim r m (.ui (if k % 2 == 0 then .take (k / 2 % 4) else .leave))
+    return (r, m)
   expectEq (m.status.pending, m.status.full, r.seq.log.size) (Sync.maxPending, true, 0) "offline for 1,100 clicks, the tab keeps maxPending of them and says that its queue is full"
   expect (m.client.pending == texts.take Sync.maxPending) "the first ones, in order"
-  let (r, other, _) := tell Together.app lim r other (.ui (.take 3))
-  let (r, m, urls) := tell Together.app lim r m (.online true)
+  let (r, other, _) ← tell Together.app lim r other (.ui (.take 3))
+  let (r, m, urls) ← tell Together.app lim r m (.online true)
   let syncs := (urls.filter (· == "sync")).size
   expect (syncs ≥ 3) s!"it takes several requests ({syncs})"
   expectEq (m.status.pending, m.status.full, m.status.errors, m.client.seen) (0, false, 0, Sync.maxPending + 1) "every queued click is confirmed, and no request failed"
   expect ((r.seq.log.toList.filter (·.1 == 1)).map (·.2) == texts.take Sync.maxPending) "the log holds the queued messages, once and in order"
   expect ((Together.app.shown m).seats == (replay r.seq.log.toList).seats) "it shows the replay of the log"
-  let (r, other, _) := tell Together.app lim r other .tick
+  let (r, other, _) ← tell Together.app lim r other .tick
   expect ((Together.app.shown other).seats == (replay r.seq.log.toList).seats && other.client.seen == Sync.maxPending + 1) "and so does the other tab, over several replies"
   -- with room in the queue again, a click is taken
-  let (r, m, _) := tell Together.app lim r m (.ui .clear)
+  let (r, m, _) ← tell Together.app lim r m (.ui .clear)
   expect (r.seq.log.toList.getLast? == some (1, "c") && m.status.pending == 0 && (Together.app.shown m).seats.isEmpty) "with room in the queue again, a click is taken"
   IO.println s!"long offline: ok (1,100 pending messages reached the log in {trips} requests; the program kept {Sync.maxPending} of 1,100 clicks and sent them in {syncs} requests)"
 
@@ -1228,21 +1233,21 @@ open Prog in
 request is not queued. -/
 def anyText : IO Unit := do
   let lim : Limits := {}
-  let (r, a) := open_ board lim { epoch := 9 }
-  let (r, b) := open_ board lim r
+  let (r, a) ← open_ board lim { epoch := 9 }
+  let (r, b) ← open_ board lim r
   let texts := ["a\nb", "", " ", "\\", "\\n", "\\s", "x y\\", "line one\r\nline two\n", "\t", "é語😀", (Char.ofNat 0).toString,
                 (Char.ofNat 0xFEFF).toString ++ "bom", "1 2 3", "l", "".pushn '\n' Proto.maxMsgBytes]
-  let (r, a) := texts.foldl (init := (r, a)) fun (r, a) t =>
-    let (r, a, _) := tell board lim r a (.ui t)
-    (r, a)
+  let (r, a) ← texts.foldlM (init := (r, a)) fun (r, a) t => do
+    let (r, a, _) ← tell board lim r a (.ui t)
+    return (r, a)
   let want := texts.map fun t => (1, t)
   expect (r.seq.log.toList == want) "every text is one log entry, as it was typed"
-  let (_, b, _) := tell board lim r b .tick
+  let (_, b, _) ← tell board lim r b .tick
   expect (board.shown b == want && board.shown a == want) "and both tabs replay it"
   -- too long for any request: not queued, and the tab is not stuck
-  let (r, a, _) := tell board lim r a (.ui ("".pushn 'x' (Proto.maxMsgBytes + 1)))
+  let (r, a, _) ← tell board lim r a (.ui ("".pushn 'x' (Proto.maxMsgBytes + 1)))
   expect (a.status.pending == 0 && r.seq.log.size == texts.length) "a message over the limit is not queued"
-  let (r, a, _) := tell board lim r a (.ui "after")
+  let (r, a, _) ← tell board lim r a (.ui "after")
   expect (a.status.pending == 0 && r.seq.log.toList.getLast? == some (1, "after")) "and the next message goes through"
   IO.println s!"any text: ok ({texts.length} texts with line breaks, spaces, backslashes, control characters and none at all, each one log entry)"
 
