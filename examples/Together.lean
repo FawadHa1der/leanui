@@ -214,7 +214,7 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
       <thead><tr><th scope="col">Shift</th><th scope="col">Seats</th><th scope="col">Taken</th><th /></tr></thead>
       <tbody>{...(rows.map fun (k, r) => shiftRow st.id k r).toArray}</tbody>
     </table>
-    <p id="seated" class="hint" if={rows.any (·.2.mine)}>
+    <p id="seated" class="hint" if={canSend st && rows.any (·.2.mine)}>
       You hold a seat. To take another one, leave it first: nobody holds two.
     </p>
     <p class="clear">

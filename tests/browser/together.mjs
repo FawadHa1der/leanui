@@ -219,7 +219,7 @@ function wrong(tab, v) {
     if (!same(row.buttons, [want])) out.push(`shift ${k}: its button is ${JSON.stringify(row.buttons)}, not ${JSON.stringify(want)}`);
   });
   if (v.clearOff !== !canSend) out.push(`"Clear the sheet" is ${v.clearOff ? "off" : "on"}`);
-  if (v.hint !== seated) out.push(`the hint about holding a seat is ${v.hint ? "there" : "missing"}`);
+  if (v.hint !== (canSend && seated)) out.push(`the hint about holding a seat is ${v.hint ? "there" : "missing"}`);
   // the sentences: offline exactly while the switch is off, and no switch once the log is lost
   if (lost ? v.online !== null || v.offline !== null || v.full !== null || v.paused !== null : (v.offline !== null) !== (v.online === false))
     out.push(`the switch is ${v.online}, and it says ${JSON.stringify([v.offline, v.full, v.paused])}`);
