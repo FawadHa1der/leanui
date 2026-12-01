@@ -77,17 +77,20 @@ the C's own stores write the same bytes is tested, not proved.
 
 Status (2026-12-01): `testInlineC` in `leanui-tests` and in `leanui-editor-tests` compares the C
 with the Lean bodies on arrays and strings built at run time, exclusive and shared, in bytes and in
-reference counts (the header of the test in `tests/Main.lean` says what it cannot see: a reference
-kept to an exclusive array that grows). For an array and a string shared between threads it reads
-the objects' count field (`m_rc` in `lean.h`) itself, with one line of inline C of its own
-(`countField` in `tests/Main.lean`); the rule above is for the C that the library and the editor
-run. CI runs the test with Lean 4.34.0, the release this repository builds with. In scratch copies
-of the sources it also passed with Lean 4.35.0, 4.36.0 and 4.37.0-rc1. With the earlier C the editor
-does not compile from 4.35.0 on, and with 4.36.0 and 4.37.0-rc1 `leanui-tests` fails this test (a
-string loses a reference). This does not move the repository to a newer Lean: the wasm side needs
-the fork's runtime at that release (`toolchain/fork.lock`), which nobody has looked at, and with
-4.36.0 and 4.37.0-rc1 `leanui-tests` stops at another check (`testLoopPairs`, an allocation count in
-which this C does not run).
+reference counts. The header of the test in `tests/Main.lean` says what it cannot see: the
+reference count of an exclusive array that grows (a reference kept to it, or released once too
+often), and whether the C's own stores or the Lean body wrote an array in place. The test reads
+two fields of the objects itself, each with one line of inline C of its own in `tests/Main.lean`:
+the count field (`m_rc` in `lean.h`) of an array and a string shared between threads
+(`countField`), and an array's capacity (`capacityField`: after a single call the result must not
+hold more bytes than that). The rule above is for the C that the library and the editor run. CI
+runs the test with Lean 4.34.0, the release this repository builds with. In scratch copies of the
+sources it also passed with Lean 4.35.0, 4.36.0-rc1, 4.36.0 and 4.37.0-rc1. With the earlier C the
+editor does not compile from 4.35.0 on, and with 4.36.0-rc1, 4.36.0 and 4.37.0-rc1 `leanui-tests`
+fails this test (a string loses a reference). This does not move the repository to a newer Lean:
+the wasm side needs the fork's runtime at that release (`toolchain/fork.lock`), which nobody has
+looked at, and with 4.36.0-rc1, 4.36.0 and 4.37.0-rc1 `leanui-tests` stops at another check
+(`testLoopPairs`, an allocation count in which this C does not run).
 
 ## Rebuilding
 

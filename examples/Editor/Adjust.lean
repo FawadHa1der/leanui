@@ -309,14 +309,14 @@ def histAddSlow (t : ByteArray) (v : UInt32) : ByteArray :=
     extern lean_object *leanui_editor_hist_add_slow(lean_object *, uint32_t); \
     t_ = leanui_editor_hist_add_slow(t_, v_); \
   } else { \
-  typedef uint32_t __attribute__((aligned(1))) u32u_; \
-  u32u_ *w_ = (u32u_ *)lean_sarray_cptr(t_); \
-  uint32_t r_ = v_ & 255, g_ = (v_ >> 8) & 255, l_ = (v_ >> 16) & 255; \
-  uint32_t k_[4] = { r_, 256 + g_, 512 + l_, 768 + ((54 * r_ + 183 * g_ + 19 * l_ + 128) >> 8) }; \
-  for (int j_ = 0; j_ < 4; j_++) { \
-    if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) w_[k_[j_]] += 1; \
-    else w_[k_[j_]] = __builtin_bswap32(__builtin_bswap32(w_[k_[j_]]) + 1); } } \
-  t_; })", expose]
+    typedef uint32_t __attribute__((aligned(1))) u32u_; \
+    u32u_ *w_ = (u32u_ *)lean_sarray_cptr(t_); \
+    uint32_t r_ = v_ & 255, g_ = (v_ >> 8) & 255, l_ = (v_ >> 16) & 255; \
+    uint32_t k_[4] = { r_, 256 + g_, 512 + l_, 768 + ((54 * r_ + 183 * g_ + 19 * l_ + 128) >> 8) }; \
+    for (int j_ = 0; j_ < 4; j_++) { \
+      if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) w_[k_[j_]] += 1; \
+      else w_[k_[j_]] = __builtin_bswap32(__builtin_bswap32(w_[k_[j_]]) + 1); } \
+  } t_; })", expose]
 def histAdd (t : ByteArray) (v : UInt32) (_ht : 4096 ≤ t.size) : ByteArray :=
   let r := v &&& 255
   let g := (v >>> 8) &&& 255

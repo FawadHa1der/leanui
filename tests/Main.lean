@@ -409,23 +409,32 @@ def testEncoding : IO Unit := do
 
 /-! ## The inline C against its specification, reference counts included
 
-`testEncoding` appends constant strings. A constant is a persistent object, whose references the
-runtime does not count, so a wrong count in the C does not show there: with C that released the
-string once too often (the earlier C, compiled by Lean 4.36), those appends passed, and the run
-failed further on, usually with a segmentation fault. Here every string and array is built at run
-time, and the checks read reference counts as well as bytes: after a call the string has the
-references it had before, the result has one, and a second holder of the array has the old bytes
-and the only reference to them. Both ways through the C are taken: its own stores, in place, into
-an exclusive array with room; and the compiled Lean body (`pushU32Slow`, `appendUtf8Slow`) for an
-array that is full, held twice, or shared between threads (counted atomically, never exclusive for
-the C).
+The first loop of `testEncoding` appends constant strings. A constant is a persistent object, whose
+references the runtime does not count, so a wrong count in the C does not show there: with C that
+released the string once too often (the earlier C, compiled by Lean 4.36.0), that loop passed. Most
+runs then died in the named writers of `testEncoding`, whose strings are built at run time, with a
+segmentation fault and no message; the others got through `testEncoding` and failed a later test
+with a wrong DOM. Here every string and array is built at run time, and the checks read reference
+counts as well as bytes: after a call the string has the references it had before, the result has
+one, and a second holder of the array has the old bytes and the only reference to them. The inputs
+are chosen for both ways through the C: its own stores, in place, into an exclusive array with
+room; and the compiled Lean body (`pushU32Slow`, `appendUtf8Slow`) for an array that is full, held
+twice, or shared between threads (counted atomically, never exclusive for the C).
 
-Two limits. `isExclusiveUnsafe` is false for every object shared between threads, so the threads
-part compares each result in bytes only, and reads the count of the shared array and of the shared
-string once, when the threads have ended (`countNow`): one reference to each must be left. And a
-reference that the C kept to an exclusive array without room is not seen: the array grows into a
-new one, and nobody is left who could see whether the old one was freed. (Kept to an array that
-is written in place, has a second holder or is shared between threads, it shows in a count.) -/
+What the test does not see:
+
+* Which of the two wrote an exclusive array with room. The C's stores and the Lean body both write
+  it in place, so C whose fast path is never taken passes. That is a slowdown, not a wrong result,
+  and `leanui-perf` (`tests/Perf.lean`) is where it shows.
+* The reference count of an exclusive array without room, in either direction. The array grows
+  into a new one, and nobody is left who could look at the old one. C that kept a reference to it
+  passes. C that released it once too often ends most runs with a segmentation fault and no
+  message, and passes in the others. (A reference kept to an array that is written in place, has a
+  second holder or is shared between threads does show in a count.)
+* The counts of objects shared between threads while the threads run. `isExclusiveUnsafe` is false
+  for every such object, so the threads part compares each result in bytes only, and reads the
+  count of the shared array and of the shared string once, when the threads have ended
+  (`countNow`): one reference to each must be left. -/
 
 /-- The specification of `appendUtf8`, compiled as ordinary Lean. -/
 def refAppendUtf8 (b : ByteArray) (s : String) : ByteArray := b ++ s.toUTF8
@@ -453,6 +462,15 @@ opaque countField {α : Type} (a : @& α) : Int32
 /-- `countField a` at this point of the run. -/
 @[noinline] def countNow {α : Type} (a : @& α) : BaseIO Int32 := pure (countField a)
 
+/-- The capacity of the byte array `a` as the runtime stores it (`lean_sarray_capacity` in
+`lean.h`). Test only: Lean has no function that returns it, and it is how bytes written past the
+end of an array are seen (the array then holds more bytes than it has room for). -/
+@[extern c inline "((size_t)lean_sarray_capacity(#1))"]
+opaque capacityField (a : @& ByteArray) : USize
+
+/-- `capacityField a` at this point of the run. -/
+@[noinline] def capacityNow (a : @& ByteArray) : BaseIO USize := pure (capacityField a)
+
 /-- Report a failed check and stop at once. An exception would first release what the failing
 function holds, and after a wrong reference count that can crash before the message is out. -/
 def failNow (what : String) : IO Unit := do
@@ -473,13 +491,16 @@ is empty (an action, so the compiler cannot make it a constant). -/
   for i in [0:n] do a := a.push (i * 37 + 11).toUInt8
   return a
 
-/-- What to say when an exclusive array did not come back where it should: at its own address when
-the bytes `fit`, elsewhere when they do not. The second is the runtime's doing (it grows an array
-by copying it, in Lean 4.34 to 4.37-rc1), and is checked because the same address would also be
-what C that wrote past the capacity leaves. -/
-def inPlace (fit : Bool) : String :=
-  if fit then "an exclusive array with room was not written in place"
-  else "an exclusive array without room came back at its old address (written past its capacity, or the runtime now grows arrays in place)"
+/-- What to say when a result holds more bytes than its capacity: the C wrote past the end of an
+array without room (its capacity test is missing or off by one). -/
+def pastCapacity : String := "the result holds more bytes than its capacity (bytes were written past its end)"
+
+/-- What to say when an exclusive array with room did not come back at its own address. Nothing is
+asked of the address of an array without room. The runtime grows it into a new block, but that
+block can be the one the array had: `pushU32Slow` grows an empty array without room twice (to 2
+bytes, then to 6), the first step frees the old block, and the allocator may hand it out again for
+the second (seen with Lean 4.34.0; not seen with 4.35.0 to 4.37.0-rc1). -/
+def notInPlace : String := "an exclusive array with room was not written in place"
 
 /-- One `pushU32` on an array of `n` bytes with room for `room` more, exclusive or `shared` (held a
 second time): the bytes, and the reference counts afterwards. -/
@@ -496,7 +517,8 @@ def checkPush (n room : Nat) (shared : Bool) : IO Unit := do
   let outAddr ← addrNow out
   unless out == want do fail s!"{out.size} bytes that differ from the specification's {want.size}"
   unless (← exclusive out) do fail "the result is not exclusive"
-  if !shared && (outAddr == addr) != (room ≥ 4) then fail (inPlace (room ≥ 4))
+  unless out.size ≤ (← capacityNow out).toNat do fail pastCapacity
+  if !shared && room ≥ 4 && outAddr != addr then fail notInPlace
   if let some old := kept then
     -- `kept` is given up here, so `old` is the only reference unless the call kept the one it was given
     unless old == (← heapBuf n room) do fail "the bytes of the array's other holder changed"
@@ -518,7 +540,8 @@ def checkAppend (n room k : Nat) (shared twice : Bool) : IO Unit := do
   let outAddr ← addrNow out
   unless out == want do fail s!"{out.size} bytes that differ from the specification's {want.size}"
   unless (← exclusive out) do fail "the result is not exclusive"
-  if !shared && (outAddr == addr) != (room ≥ s.utf8ByteSize) then fail (inPlace (room ≥ s.utf8ByteSize))
+  unless out.size ≤ (← capacityNow out).toNat do fail pastCapacity
+  if !shared && room ≥ s.utf8ByteSize && outAddr != addr then fail notInPlace
   if let some old := kept then
     unless old == (← heapBuf n room) do fail "the bytes of the array's other holder changed"
     unless (← exclusive old) do fail "the reference given to the call was not released"
