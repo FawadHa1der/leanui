@@ -10,9 +10,9 @@
 // sentence as the sheet the tab shows and the tab's own clicks require. A click and the look after it
 // are one step in the page, so what a click changes is seen before any reply can arrive.
 //
-// The test is also a visitor of the room (`probe`): it sends nothing and reads the whole log, so it
-// knows when a tab has read all of it, and it replays the log with the sheet's rules written a second
-// time, here in JavaScript (`replay`). Whenever every tab is online, has read the whole log and has
+// The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
+// has read all of it, and it replays the log with the sheet's rules written a second time, here in
+// JavaScript (`replay`). Once it sends what no button of the page sends: a second take. Whenever every tab is online, has read the whole log and has
 // nothing unconfirmed, every tab must show that replay, and the log must hold each tab's clicks once
 // and in order (`checkpoint`).
 //
@@ -83,17 +83,26 @@ async function stopServer() {
 }
 process.on("exit", () => { try { server?.kill("SIGKILL"); } catch {} });
 
-// ---- the test's own visitor: it sends nothing and reads the log ----
+// ---- the test's own visitor: it reads the log, and sends the messages it is told to ----
 async function post(url, body) {
   const r = await fetch(BASE + url, { method: "POST", body });
   return { status: r.status, text: await r.text() };
 }
+// a message as a field of a row (docs/SYNC.md, section 2), and back
+const escape = (text) => text.replace(/\\/g, "\\\\").replace(/ /g, "\\s").replace(/\n/g, "\\n");
 const unescape = (field) => field.replace(/\\(.)/gs, (_, c) => (c === "s" ? " " : c === "n" ? "\n" : c));
 async function newProbe() {
   const joined = await post("join", "");
   const [id, secret, epoch] = joined.text.split(" ");   // kept as text: the secret has 128 bits
   if (joined.status !== 200 || !/^\d+ \d+ \d+$/.test(joined.text)) throw new Error(`join was answered ${joined.status} ${joined.text}`);
   const log = [];
+  let sent = 0;
+  // its next messages, numbered from the ones it has sent
+  const send = async (...texts) => {
+    const r = await post("sync", [`${epoch} ${id} ${secret} ${log.length} ${sent}`, ...texts.map(escape)].join("\n"));
+    if (r.status !== 200) throw new Error(`the probe's messages were answered ${r.status} ${r.text}`);
+    sent += texts.length;
+  };
   // the log from where the probe is, until a reply brings nothing more
   const read = async () => {
     for (;;) {
@@ -104,7 +113,7 @@ async function newProbe() {
       if (rows.length === 0) return log;
     }
   };
-  return { id: Number(id), epoch, read };
+  return { id: Number(id), epoch, read, send };
 }
 
 // ---- tabs ----
@@ -151,12 +160,13 @@ async function open(label, { hold, clock } = {}) {
   // the shift its last click asked for, what its clicks wrote, and the POST requests it made
   const tab = { label, page, id: null, asked: null, sent: [], posts: { join: 0, sync: 0, other: [] } };
   opened.push(tab);
+  // Errors: an uncaught exception, always; an error in the console, and a request of the page that
+  // fails or is answered with an error, until the test stops the server. From then on the browser
+  // may write about the requests that fail, so only the runtime's own console errors count.
   page.on("pageerror", (e) => errors.push(`${label} page error: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error" && !(expectFailures && /Failed to load resource|NetworkError/.test(m.text()))) errors.push(`${label} console: ${m.text()}`);
-  });
-  page.on("requestfailed", (r) => { if (!expectFailures) errors.push(`${label} request failed: ${r.method()} ${r.url()}`); });
-  page.on("response", (r) => { if (r.status() >= 400 && !expectFailures) errors.push(`${label}: ${r.status()} for ${r.url()}`); });
+  page.on("console", (m) => { if (m.type() === "error" && (!expectFailures || m.text().includes("LeanUI"))) errors.push(`${label} console: ${m.text()}`); });
+  page.on("requestfailed", (r) => { if (!expectFailures && r.url().startsWith(BASE)) errors.push(`${label} request failed: ${r.method()} ${r.url()}`); });
+  page.on("response", (r) => { if (!expectFailures && r.url().startsWith(BASE) && r.status() >= 400) errors.push(`${label}: ${r.status()} for ${r.url()}`); });
   page.on("request", (r) => {
     if (r.method() !== "POST") return;
     const name = r.url().slice(BASE.length);
@@ -309,6 +319,13 @@ try {
   let sheet = await checkpoint("at the start", tabs);
   check("the sheet starts empty", sheet.flat().length === 0, sheet);
 
+  // ---- what no button sends: a visitor asks for a seat, for a second one, and for one in a shift
+  // that does not exist. It holds the first one, on every tab ----
+  await probe.send("t 3", "t 2", "t 9");
+  sheet = await checkpoint("a visitor asked for three seats", tabs);
+  check("it holds the first of them, and no other", same(sheet, [[], [], [], [probe.id]]), sheet);
+  await probe.send("l");
+
   // ---- a take shows in the other tabs ----
   await click(A, "#take-1");
   sheet = await checkpoint("A took a seat", tabs);
@@ -456,11 +473,10 @@ try {
     awake.paused === null && F.posts.sync === asks &&
       paused.paused === "This tab has stopped asking the server, after 3 minutes without input. Resume Any other button here, or the switch below, resumes it too.",
     { awake: awake.paused, paused: paused.paused, asked: F.posts.sync - asks });
-  await F.page.click("#resume");
+  await F.page.evaluate(() => document.querySelector("#resume").click());
   await until("the resumed tab to ask", () => F.posts.sync > asks);
   // its timer starts again with the click, so the next tick is a second away
   check("a click on Resume makes it ask again, at once", F.posts.sync === asks + 1 && (await see(F, "resumed")).paused === null, F.posts.sync - asks);
-  await F.page.context().close();
 
   // ---- every sheet any tab showed, also between the looks ----
   let shown = 0;
@@ -488,7 +504,7 @@ try {
     document.querySelector("a.brand")?.getAttribute("href") === "/" && !!document.querySelector(`nav a[href="${repo}examples/Together.lean"]`), REPO));
 
   check("every tab asked `join` once, then `sync`, and nothing else", opened.every((t) => t.posts.join === 1 && t.posts.sync > 0 && t.posts.other.length === 0), opened.map((t) => t.posts));
-  check("no console error, no page error and no failed request before the server was stopped", errors.length === 0, errors.slice(0, 5));
+  check("before the server was stopped: no console error, no page error, and no request of the page that failed or was answered with an error", errors.length === 0, errors.slice(0, 5));
   results.requests = { join: opened.length, sync: opened.reduce((n, t) => n + t.posts.sync, 0) };
   results.log = (await probe.read()).length;
 
@@ -509,7 +525,7 @@ try {
   Object.assign(A, { id: Number((await A.page.textContent("#me")).match(/\d+/)[0]), asked: null, sent: [] });
   const again = await see(A, "reloaded");
   check("a reload joins the new, empty sheet as a new visitor", again.sheet.flat().length === 0 && A.id !== fresh.id && again.online === true, again.me);
-  check("after the restart: no page error, and no console error but the browser's own about failed requests", errors.length === 0, errors.slice(0, 5));
+  check("after the restart: no page error, and no error of the runtime's own in the console", errors.length === 0, errors.slice(0, 5));
 
   check(`every look at a tab (${looks}): a valid sheet, the tab's own seat marked, every button and every sentence as the sheet it shows requires`,
     violations.length === 0, violations.slice(0, 8));

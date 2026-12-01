@@ -566,8 +566,8 @@ that a tab's request is in the log it has replayed once nothing of the tab is pe
 
 **Tested in browsers** (`tests/browser/together.mjs`, run by `tests/browser/run-all.sh` in
 Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops). The
-tabs are in separate browser contexts. The test is a visitor of the room too: it sends nothing,
-reads the whole log, and replays it with the sheet's rules written a second time, in JavaScript.
+tabs are in separate browser contexts. The test is a visitor of the room too: it reads the whole
+log and replays it with the sheet's rules written a second time, in JavaScript.
 
 * Every time it looks at a tab, it reads the whole sheet from the DOM: no shift has more visitors
   than seats, nobody is in two seats, the tab's own seat is marked, and every button and every
@@ -575,15 +575,19 @@ reads the whole log, and replays it with the sheet's rules written a second time
   after it are one step in the page: the click is queued, and shows before any reply can arrive.
 * Whenever every tab is online, has read the whole log and has nothing pending, every tab shows
   the replay of the log, and the log holds each tab's clicks once and in order.
-* Scripted: a take; a tab switched offline, whose change waits and which reads nothing; two tabs
-  that ask for the last seat of a shift before either request is in the log (one gets it, the
-  other is told); a clear; a tab that has not joined yet; a queue of 500; three minutes without
-  input, with the page's clock run forward; a restart of the server, after which every tab says
-  that its sheet is gone; a reload, which joins the new sheet.
+* Scripted: a visitor that is not the page and asks for a second seat and for a seat in a shift
+  that does not exist, which no button sends; a take; a tab switched offline, whose change waits
+  and which reads nothing; two tabs that ask for the last seat of a shift before either request
+  is in the log (one gets it, the other is told); a clear; a tab that asks for a seat another tab
+  has taken, looked at while its request is unconfirmed (it is not told yet) and after; a tab
+  that has not joined yet; a queue of 500; three minutes without input, with the page's clock
+  run forward; a restart of the server, after which every tab says that its sheet is gone; a
+  reload, which joins the new sheet.
 * Seeded random clicks in three tabs, two of them with their offline switches flapping, and a
   fourth tab that joins at the end and must show the same sheet.
 * Every sheet any tab showed between the looks, as a `MutationObserver` saw it, keeps the rule.
-* No console error, no page error and no failed request before the test stops the server.
+* Until the test stops the server: no console error, no page error, and no request of the page
+  that fails or is answered with an error.
 * Every file the page's panel links to in this repository exists and has the names the panel
   quotes.
 
