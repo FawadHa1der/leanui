@@ -130,7 +130,9 @@ refuses unless each applies exactly once and no `@[extern` is left.
   interpreter has no code for an inline-C `extern` ("Could not find native implementation"), and it
   cannot load a native library in wasm. The Lean bodies are LeanUI's own specification of the two,
   so the bytes are the same; `@[inline]` stays because without it the interpreted
-  create-1,000-rows takes 11% longer.
+  create-1,000-rows takes 11% longer. `pushU32Slow` and `appendUtf8Slow`, the exported functions
+  the C calls for a shared or full array, stay in the shimmed copy: ordinary Lean that nothing in
+  the lane calls.
 * `public import Std.Data.HashMap` becomes `public import Std.Data.HashMap.Basic` in `Patch.lean`
   and `Keyed.lean`. That is all LeanUI uses of it, and its closure is 8 Std modules instead of 134.
 

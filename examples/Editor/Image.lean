@@ -154,7 +154,12 @@ exclusivity check per pixel instead of four, as one 32-bit access. That matters 
 where every memory access is bounds-checked: a pixel loop then does a quarter of the loads and
 stores. The store is a `uint32_t` store (of an unaligned type, little-endian on any host), not four
 byte stores: a byte store may alias anything, so after it the C compiler reloads every array's size
-and reference count; after a `uint32_t` store it can keep the sizes (`size_t`) in registers. -/
+and reference count; after a `uint32_t` store it can keep the sizes (`size_t`) in registers.
+
+The C only reads bytes and writes the bytes of an array it has just found exclusive. A shared array
+goes to the Lean body, compiled as an ordinary function with a C name (`set32Slow`; `histAddSlow`
+in `Editor.Adjust`), so the C calls no compiled function of the Lean runtime: their names and
+ownership rules change between Lean releases (`docs/TOOLCHAIN.md`, "Inline C"). -/
 
 /-- The pixel at byte `i` as a little-endian word (one unaligned 32-bit load: a `memcpy` of 4
 bytes). -/
@@ -163,14 +168,34 @@ bytes). -/
 def get32 (a : @& ByteArray) (i : USize) (h : InPx a i) : UInt32 :=
   px32 a i h 0 ||| (px32 a i h 1 <<< 8) ||| (px32 a i h 2 <<< 16) ||| (px32 a i h 3 <<< 24)
 
+/-- `set32`'s Lean body as a compiled function with a C name: what the inline C below calls for a
+shared array. An exported function owns its arguments, so the C hands over its reference to `a`
+and owns the result (a copy, which `uset` makes). It checks `InPx` itself: C has no proof to give
+(for a proof parameter it could only pass a dummy, which the body would then trust). Outside it
+returns the array as it is, and the C only calls it inside. -/
+@[export leanui_editor_set32_slow, noinline]
+def set32Slow (a : ByteArray) (i : USize) (v : UInt32) : ByteArray :=
+  if h : InPx a i then put4w a i h v (v >>> 8) (v >>> 16) (v >>> 24) else a
+
 /-- Write the pixel at byte `i` from a little-endian word (in place when `a` is unique). -/
 @[extern c inline "({ lean_object *a_ = #1; size_t i_ = #2; uint32_t v_ = #3; \
-  if (LEAN_UNLIKELY(!lean_is_exclusive(a_))) a_ = lean_copy_byte_array(a_); \
-  typedef uint32_t __attribute__((aligned(1))) u32u_; \
-  *(u32u_ *)(lean_sarray_cptr(a_) + i_) = \
-    __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? v_ : __builtin_bswap32(v_); a_; })", expose]
+  if (LEAN_LIKELY(lean_is_exclusive(a_))) { \
+    typedef uint32_t __attribute__((aligned(1))) u32u_; \
+    *(u32u_ *)(lean_sarray_cptr(a_) + i_) = \
+      __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? v_ : __builtin_bswap32(v_); \
+  } else { \
+    extern lean_object *leanui_editor_set32_slow(lean_object *, size_t, uint32_t); \
+    a_ = leanui_editor_set32_slow(a_, i_, v_); \
+  } a_; })", expose]
 def set32 (a : ByteArray) (i : USize) (v : UInt32) (h : InPx a i) : ByteArray :=
   put4w a i h v (v >>> 8) (v >>> 16) (v >>> 24)
+
+-- What the C falls back to is the specification (checked by the kernel). That the C's own store
+-- writes the same bytes is tested, not proved (`tests/Editor.lean`).
+example (a : ByteArray) (i : USize) (v : UInt32) (h : InPx a i) : set32Slow a i v = set32 a i v h := by
+  unfold set32Slow set32; split
+  · rfl
+  · contradiction
 
 theorem size_set32 (a : ByteArray) (i : USize) (v : UInt32) (h : InPx a i) : (set32 a i v h).size = a.size := by
   simp [set32, put4w, put4, setPx, size_uset]
