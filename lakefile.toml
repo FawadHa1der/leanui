@@ -24,10 +24,11 @@ roots = ["LeanUI.Syntax"]
 name = "LeanUIKit"
 roots = ["LeanUI.Router", "LeanUI.Json"]
 
-# Shared state by replay (opt-in for apps): the core, and the sequencer a server runs.
+# Shared state by replay (opt-in for apps): the core, the text format of the round trips, the
+# wrapper that makes a shared app a `Program`, and the sequencer a server runs.
 [[lean_lib]]
 name = "LeanUISync"
-roots = ["LeanUI.Sync", "LeanUI.Sync.Sequencer"]
+roots = ["LeanUI.Sync", "LeanUI.Sync.Proto", "LeanUI.Sync.App", "LeanUI.Sync.Sequencer"]
 
 # The native server (Std.Http): SSR, static files, server-driven sessions.
 [[lean_lib]]
@@ -37,7 +38,7 @@ roots = ["LeanUI.Server"]
 # Machine-checked properties.
 [[lean_lib]]
 name = "LeanUIProofs"
-roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Sync", "LeanUI.Proofs.SyncSequencer"]
+roots = ["LeanUI.Proofs.Keyed", "LeanUI.Proofs.Sync", "LeanUI.Proofs.SyncSequencer", "LeanUI.Proofs.SyncApp"]
 
 [[lean_lib]]
 name = "LeanUITesting"
