@@ -210,9 +210,9 @@
         <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncRoom.lean"><code>Room.accept_log_full</code>, <code>Room.join_full</code></a></span>
       </li>
       <li>
-        <b>That you got the seat you asked for.</b> A request does nothing if its shift is full
-        when it reaches the log, and anyone can clear the sheet.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_full_noop</code>, <code>step_clear</code></a></span>
+        <b>That you got the seat you asked for.</b> A request does nothing if its shift is full,
+        or if you already hold a seat, when it reaches the log; and anyone can clear the sheet.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_full_noop</code>, <code>take_seated_noop</code>, <code>step_clear</code></a></span>
       </li>
       <li>
         <b>Who a visitor is.</b> A visitor is a tab, not a person, and there is no login: anyone
