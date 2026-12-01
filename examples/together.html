@@ -40,7 +40,7 @@
   .lead { color: var(--muted); max-width: 72ch; margin: 0 0 12px; }
 
   /* the app (examples/Together.lean) */
-  #app { margin-top: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow-x: auto; }
+  #app { margin-top: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
   .sheet p { margin: 10px 0; }
   #me { font-weight: 600; }
   .state { padding: 8px 12px; border-left: 3px solid var(--warn); border-radius: 4px; background: var(--code); }
@@ -60,6 +60,14 @@
   .act { text-align: right; white-space: nowrap; }
   .act button { min-width: 7.5em; }
   .hint, .clear, .switch, #status { color: var(--muted); font-size: 14px; }
+  /* a narrow screen: the shift and its button on one line, its seats and their count on the next */
+  @media (max-width: 560px) {
+    .shifts thead { display: none; }
+    .shifts tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .shifts th, .shifts td { padding: 0; border: 0; }
+    .shifts .act { grid-area: 1 / 2; }
+    .shifts .count { grid-area: 2 / 2; text-align: right; }
+  }
   #seen, #pending { color: var(--ink); font-variant-numeric: tabular-nums; }
 
   /* what is known */

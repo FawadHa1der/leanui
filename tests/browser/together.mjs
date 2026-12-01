@@ -31,6 +31,11 @@ const SEED = option("--seed", 1), CLICKS = option("--clicks", 240);
 const PORT = 5381, BASE = `http://127.0.0.1:${PORT}/together/`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Wait for a condition. It is asked from here, so it needs none of a page's timers or frames.
+async function until(what, condition) {
+  for (const deadline = Date.now() + 60000; !(await condition()); await sleep(50))
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+}
 
 if (!fs.existsSync(path.join(ROOT, "dist/together/app.wasm"))) {
   console.error("no dist/together: run `tools/build-app.sh TogetherApp together` first");
@@ -137,7 +142,7 @@ function RECORD() {
   keep();
 }
 
-const joined = (page) => page.waitForFunction(() => /^You are Visitor \d+\.$/.test(document.querySelector("#me")?.textContent ?? ""), null, { timeout: 30000 });
+const joined = (page) => until("a tab to join", () => page.evaluate(() => /^You are Visitor \d+\.$/.test(document.querySelector("#me")?.textContent ?? "")));
 
 // A new tab in a browser context of its own. `hold`: its `join` request waits for this promise.
 // `clock`: the page's clock is Playwright's, which the test can run forward.
@@ -161,7 +166,7 @@ async function open(label, { hold, clock } = {}) {
   if (clock) await page.clock.install();
   if (hold) await page.route("**/together/join", async (route) => { await hold; await route.continue(); });
   await page.goto(BASE);
-  await page.waitForFunction(() => window.__ready, null, { timeout: 30000 });
+  await until("the app to start", () => page.evaluate(() => !!window.__ready));
   await page.evaluate(RECORD);
   if (!hold) { await joined(page); tab.id = Number((await page.textContent("#me")).match(/\d+/)[0]); }
   return tab;
@@ -245,6 +250,19 @@ async function click(tab, selector, pick = 0) {
   if (v.pending !== done.before + 1 || !shown)
     violations.push(`${tab.label}: a click on ${done.id} left ${v.pending} unconfirmed after ${done.before}, and the sheet ${JSON.stringify(v.sheet)}`);
   return { id: done.id, ...v };
+}
+
+// Hold the tab's `sync` requests from now on: each waits until it is let through, or until all are.
+async function hold(tab) {
+  const waiting = [], held = { arrived: 0, released: false };
+  await tab.page.route("**/together/sync", async (route) => {
+    held.arrived++;
+    if (!held.released) await new Promise((go) => waiting.push(go));
+    await route.continue().catch(() => {});   // the tab may be closed by then
+  });
+  held.pass = () => waiting.shift()();
+  held.release = () => { held.released = true; waiting.splice(0).forEach((go) => go()); };
+  return held;
 }
 
 // The tab's offline switch.
@@ -335,6 +353,24 @@ try {
   check("the tabs whose last click asked for a seat say that they do not hold it; the tab that cleared says nothing",
     same(cleared.map((v) => v.missed), [missedSentence(0), missedSentence(3), null]), cleared.map((v) => v.missed));
 
+  // ---- a request is not called missed while it is unconfirmed. C's requests are held. A takes the
+  // Door; C, which has not read that, asks for the Door too. C's request from before its click is
+  // let through: its reply brings A's seat, and C's own request, sent at once, is held ----
+  const held = await hold(C);
+  await until("C's next request", () => held.arrived === 1);
+  await click(A, "#take-0");
+  await checkpoint("A took the last seat while C's requests were held", [A, B]);
+  const unread = await click(C, "#take-0");
+  held.pass();
+  await until("C's request with its take", () => held.arrived === 2);
+  const unconfirmed = await see(C, "its request is unconfirmed");
+  check("a tab that asked for a seat another tab had taken shows that tab in it, counts its request as unconfirmed, and is not told that it missed the seat yet",
+    same(unread?.sheet[0], [C.id]) && same(unconfirmed.sheet[0], [A.id]) && unconfirmed.pending === 1 && unconfirmed.missed === null,
+    { before: unread?.sheet, sheet: unconfirmed.sheet, pending: unconfirmed.pending, missed: unconfirmed.missed });
+  held.release();
+  await checkpoint("C's request reached the log", tabs);
+  check("once the request is confirmed, it is told", (await see(C, "its request is confirmed")).missed === missedSentence(0));
+
   // ---- seeded random clicks; A's and B's offline switches flap at different paces ----
   let state = SEED >>> 0;
   const random = (n) => {
@@ -363,8 +399,10 @@ try {
       count.checkpoints++; count.seatsAtCheckpoints += sheet.flat().length;
     }
   }
-  check("the random clicks: some while a tab was switched offline, some clears, some looks at a tab that was told it had missed a seat, some seats held at the checkpoints",
-    count.clicks > CLICKS / 2 && count.whileOffline > 0 && count.clears > 0 && count.told > 0 && count.seatsAtCheckpoints > 0, count);
+  // which clicks fall while a switch is off, and which are clears, follows from the seed; how often a
+  // tab was told that it had missed a seat, and what the checkpoints saw, also from the timing
+  check("of the random clicks, some fell while their tab was switched offline, and some were clears",
+    count.clicks > CLICKS / 2 && count.whileOffline > 0 && count.clears > 0, count);
   results.random = count;
 
   // ---- a fourth tab joins at the end, replays the whole log from the start, and shows the same sheet ----
@@ -406,12 +444,12 @@ try {
   check("and back online, all 500 are confirmed", (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === 500);
 
   // ---- three minutes without input: the tab stops asking and says so; "Resume" makes it ask again.
-  // The page's clock is run forward, which takes about a second. The clock also runs on by itself
-  // meanwhile, so the two looks are ten seconds away from the three minutes ----
+  // The page's clock is run forward, which takes about a second; the two looks are half a minute
+  // before the three minutes and ten seconds after them, in case the clock also runs on by itself ----
   const F = await open("F", { clock: true });
-  await F.page.clock.runFor(170000);
-  const awake = await see(F, "170 s without input");
-  await F.page.clock.runFor(20000);
+  await F.page.clock.runFor(150000);
+  const awake = await see(F, "150 s without input");
+  await F.page.clock.runFor(40000);
   const paused = await see(F, "190 s without input"), asks = F.posts.sync;
   await F.page.clock.runFor(10000);
   check("after three minutes without input a tab says that it has stopped asking, and asks nothing in the next ten seconds",
@@ -419,7 +457,7 @@ try {
       paused.paused === "This tab has stopped asking the server, after 3 minutes without input. Resume Any other button here, or the switch below, resumes it too.",
     { awake: awake.paused, paused: paused.paused, asked: F.posts.sync - asks });
   await F.page.click("#resume");
-  for (let i = 0; i < 250 && F.posts.sync === asks; i++) await sleep(20);
+  await until("the resumed tab to ask", () => F.posts.sync > asks);
   // its timer starts again with the click, so the next tick is a second away
   check("a click on Resume makes it ask again, at once", F.posts.sync === asks + 1 && (await see(F, "resumed")).paused === null, F.posts.sync - asks);
   await F.page.context().close();
@@ -458,7 +496,7 @@ try {
   expectFailures = true;
   await stopServer();
   await startServer();
-  for (const tab of tabs) await tab.page.waitForFunction((lost) => document.querySelector("#me").textContent === lost, LOST, { timeout: 60000 });
+  for (const tab of tabs) await until(`${tab.label} to say that its sheet is gone`, () => tab.page.evaluate((lost) => document.querySelector("#me").textContent === lost, LOST));
   const gone = [];
   for (const tab of tabs) gone.push(await see(tab, "after the server was restarted"));
   check("after a restart of the server every tab says that its sheet is gone, has no switch, and every button is off",

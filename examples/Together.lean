@@ -125,9 +125,10 @@ def uiUpdate : Ui → Option Nat → Seats.State → Option Nat × List Seats.Ms
 
 def visitor (i : Nat) : String := s!"Visitor {i}"
 
-/-- The program queues what this tab's buttons send: the tab has joined, its log is not lost and
-its queue has room. Otherwise the program drops a shared message (`LeanUI.Sync.Shared.step`), so
-the page disables every button that sends one. -/
+/-- This tab's buttons can send: the tab has joined, its log is not lost and its queue has room.
+Otherwise the program drops a shared message (`LeanUI.Sync.Shared.step`), so the page disables
+every button that sends one. That this is the program's own rule is tested, not proved
+(`tests/browser/together.mjs`: a click on an enabled button is queued). -/
 def canSend (st : Sync.Status) : Bool := st.id.isSome && !st.lost && !st.full
 
 /-- What the page shows of one shift. -/

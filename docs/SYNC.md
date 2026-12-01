@@ -539,9 +539,10 @@ holds no seat in the shift they last asked for, the page says so, and names the 
 can be.
 
 **What the view decides** is in three pure functions, and the view reads the sheet through them
-only: `canSend` (the program queues what a button sends: the tab has joined, its log is not lost,
-its queue has room), `row` (of one shift: who holds its seats, how many it has, whether this
-visitor holds one, whether "Take a seat" and "Leave" are enabled) and `missed`.
+only: `canSend` (the tab has joined, its log is not lost and its queue has room; otherwise the
+program drops what a button sends, so every button is disabled), `row` (of one shift: who holds
+its seats, how many it has, whether this visitor holds one, whether "Take a seat" and "Leave"
+are enabled) and `missed`. That `canSend` is the program's own rule is tested, not proved.
 
 **Proved** (`examples/TogetherProofs.lean`, under the same axiom check as section 5). `shownRow
 flags msgs k` is `row` of the status and the sheet the program hands to its view after `init
