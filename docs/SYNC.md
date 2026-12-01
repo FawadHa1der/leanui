@@ -349,10 +349,11 @@ entries the tab already has. The next request then waits for a tick of the timer
 user: a shared message is sent at once, and so is a request when the user turns the offline
 switch on or resumes a paused tab (while a request is in flight, they wait for the next one). A
 message of the app's UI that stays in the tab (a keystroke in a draft field, say) starts no
-request. So every request that is not paced by the timer or caused by the user is paid for by at
-least one new log entry, of which a room's log holds at most `maxLog`: a server that answers at
-once with nothing new, or with an error, is asked again at the pace of the timer, and once more
-for each of those inputs. A tab that is paused, or whose log is lost, issues no request at all.
+request. So after its first `sync` request, every request of a tab that is not paced by the
+timer or caused by its user is paid for by at least one new log entry, of which a room's log
+holds at most `maxLog`: a server that answers at once with nothing new, or with an error, is
+asked again at the pace of the timer, and once more for each of those inputs. A tab that is
+paused, or whose log is lost, issues no request at all.
 
 **A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
 request and asks again. The tab waits for one request at a time, so without this a connection

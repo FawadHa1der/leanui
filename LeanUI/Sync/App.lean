@@ -32,11 +32,12 @@ an empty one, a stale one or one that arrives twice, an error, entries the tab a
 next request then waits for a tick of the timer or for the user: a shared message is sent at
 once, and so is a request when the user turns the offline switch on or resumes a paused tab;
 while a request is in flight, they wait for the next one. A UI message that stays in the tab
-starts no request. So every request that is not paced by the timer or caused by the user is paid
-for by at least one new log entry: a server that answers at once with nothing new, or with an
-error, is asked again at the pace of the timer, and once more for each of those inputs. The
-price is one more request after news, which usually brings nothing. (A tab that is paused, or
-whose log is lost, issues no request at all: see below.)
+starts no request. So after its first `sync` request, every request of a tab that is not paced
+by the timer or caused by its user is paid for by at least one new log entry: a server that
+answers at once with nothing new, or with an error, is asked again at the pace of the timer, and
+once more for each of those inputs. The price is one more request after news, which usually
+brings nothing. (A tab that is paused, or whose log is lost, issues no request at all: see
+below.)
 
 **A request with no answer is given up.** The tab counts the timer ticks since it issued its
 request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
