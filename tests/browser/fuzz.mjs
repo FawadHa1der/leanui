@@ -16,8 +16,9 @@
 // The corpus also holds server renderings alone. The parse checks compare what the browser's HTML
 // parser makes of each with the view and with the Lean parser model (LeanUI.Testing.Ssr). The name
 // checks are views with hostile tag, attribute and property names, which LeanUI.Render must not
-// write: each is loaded in a document, where the markup in such a name would run, and must leave
-// window.__pwned unset and parse to exactly the view without those names.
+// write, and unusual valid ones, which it must write as they are: each is loaded in a document,
+// where the markup in a hostile name would run, and must leave window.__pwned unset and parse to
+// exactly the view without the hostile names.
 import { pw } from "./playwright.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -185,8 +186,8 @@ for (const engine of engines) {
   const ran = names.filter((b) => b.pwned !== undefined), blind = names.filter((b) => !b.controls);
   const namedResults = names.flatMap((b) => b.results);
   const inexact = namedResults.filter((r) => !r.exact || r.hazards.length), offModel = namedResults.filter((r) => r.modelOk !== true);
-  console.log(`  ${namedResults.length} renderings of views with hostile names, loaded as documents: ${ran.length ? "window.__pwned WAS SET" : "window.__pwned stayed unset"}, ` +
-    `${namedResults.length - inexact.length} parsed to exactly the view without those names; parser model agrees on ${namedResults.length - offModel.length}/${namedResults.length}`);
+  console.log(`  ${namedResults.length} renderings of views with hostile and unusual names, loaded as documents: ${ran.length ? "window.__pwned WAS SET" : "window.__pwned stayed unset"}, ` +
+    `${namedResults.length - inexact.length} parsed to exactly the view without the hostile names; parser model agrees on ${namedResults.length - offModel.length}/${namedResults.length}`);
   for (const b of ran.slice(0, 4)) console.log(`  HOSTILE NAME RAN: window.__pwned = ${b.pwned} in the document of cases ${b.results[0].case} to ${b.results[b.results.length - 1].case}`);
   if (!named.length) console.log("  the corpus holds no name checks (leanui-props --only corpus writes them), so no hostile name was tried");
   if (blind.length) console.log(`  the controls did not run in ${blind.length} of ${names.length} documents, so a hostile name that ran there would not have been seen`);
