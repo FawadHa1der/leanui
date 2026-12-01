@@ -1102,6 +1102,11 @@ def room : IO Unit := do
   expectEq (seen, trips) (10, 2) "a tab that is behind catches up over several replies"
   -- held requests: at most `maxWaiting`; one more is answered at once
   let lim2 : Limits := { maxWaiting := 2 }
+  let (r', a) := r.sync lim2 (enc 1 1111 9 5 []) true
+  expect (a == .entries { epoch := 77, start := 9, entries := [(2, "l")] } && r'.waiting == 0) "a request that may wait is answered at once when there is something to return"
+  -- one that says it is ahead of the log is held, and what it carries is in the log all the same
+  let (r', a) := r.sync lim2 (enc 1 1111 99 5 ["l"]) true
+  expect (a == .hold 77 99 && r'.waiting == 1 && r'.seq.log.toList == r.seq.log.toList ++ [(1, "l")]) "a held request's messages are appended"
   let (r, h1) := r.sync lim2 (enc 1 1111 10 5 []) true
   let (r, h2) := r.sync lim2 (enc 2 2222 10 5 []) true
   let (r, h3) := r.sync lim2 (enc 1 1111 10 5 []) true

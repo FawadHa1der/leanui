@@ -108,8 +108,8 @@ root = "RosterServer"
 name = "leanui-notes-tests"
 root = "tests.Notes"
 
-# Shared state by replay: the simulation (a sequencer, several tabs, a network that reorders,
-# repeats and replays stale replies).
+# Shared state by replay: the text format, the room's functions against hostile requests and at
+# their limits, and tabs on a simulated network that reorders, repeats, fails and hangs.
 [[lean_exe]]
 name = "leanui-sync-tests"
 root = "tests.Sync"
