@@ -27,8 +27,8 @@ the page's flags:
 Long poll keeps a connection busy per tab. A browser opens only about six connections to one
 host over HTTP/1.1, so with six or more tabs of one browser on such a server, a tab's own request
 has to wait for another tab's waiting request to end: up to the server's waiting time (five
-seconds by default). Plain polling does not have that limit, and neither has a server that
-speaks HTTP/2 to the browser (not measured here).
+seconds by default; `docs/SYNC.md` has a measurement). Plain polling does not have that limit,
+and neither should a server that speaks HTTP/2 to the browser (not measured).
 
 **No request in a loop.** A request is issued right after a reply only if that reply carried log
 entries, or if it was the waiting request and the timer has ticked since it was issued (so the
