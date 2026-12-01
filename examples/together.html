@@ -102,7 +102,7 @@
       <li>
         The sheet a tab shows is always what the sheet's rules give when they are replayed, from
         the empty sheet, over some list of entries (who, what).
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncApp.lean"><code>shown_is_run</code></a></span>
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncApp.lean"><code>Shared.shown_is_run</code></a></span>
       </li>
       <li>
         So no shift ever shows more visitors than it has seats, and no visitor shows in two seats.
@@ -119,6 +119,7 @@
       any status with any body. They are about the values the page's view is given to draw. That a
       browser draws those values is tested, not proved, and nothing here says what another tab
       shows.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
     </p>
 
     <h3>Proved for a model with one honest log</h3>
@@ -133,18 +134,18 @@
         As long as nothing else writes under a tab's number, the changes the log holds under it are
         the first ones its visitor made, each once, in the order they were made. How many of them
         there are is not part of it.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>log_once_in_order</code></a></span>
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.log_once_in_order</code></a></span>
       </li>
       <li>
         Under the same condition, nothing is lost or doubled on a tab's own screen: its changes in
         the log it has read, followed by the ones not confirmed yet, are exactly what its visitor
         did, in order. This does not say that an unconfirmed change is ever delivered.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>nothing_lost</code></a></span>
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.nothing_lost</code></a></span>
       </li>
       <li>
         Two tabs that have both read the whole log and have nothing unconfirmed show the same
         sheet: the replay of the log.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>agree</code></a></span>
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.agree</code></a></span>
       </li>
       <li>
         When this page says that your request left you without the seat, the three reasons it
@@ -156,10 +157,22 @@
     <p>
       No theorem says that this page's tabs, its server and the network between them behave like
       the model.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
     </p>
 
     <h3>Tested</h3>
     <ul>
+      <li>
+        In Chromium and Firefox, with tabs in separate browser contexts against this site's
+        server. Every time the test looks at a tab, the sheet it reads from the page is valid, the
+        tab's own seat is marked, and every button and sentence is as that sheet requires.
+        Whenever all tabs are online, have read the whole log and have nothing unconfirmed, they
+        show the same sheet: the log replayed by the same rules written a second time, in
+        JavaScript. A tab that joins at the end shows it too. When two tabs ask for the last seat
+        of a shift, one gets it and the other is told. A clear empties every tab's sheet. After a
+        restart of the server every tab says that its sheet is gone.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
+      </li>
       <li>
         The same program against the server's functions, over a simulated network that delays,
         reorders, fails, repeats and hangs: after a spell of fair delivery every tab has caught up
@@ -184,7 +197,7 @@
         a visitor.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Server/Sync.lean">LeanUI/Server/Sync.lean</a>,
         <a href="https://github.com/FawadHa1der/leanui/blob/main/deploy/cloudflare/src/worker.js"><code>sleepAfter</code></a>,
-        <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncRoom.lean"><code>accept_log_full</code>, <code>join_full</code></a></span>
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncRoom.lean"><code>Room.accept_log_full</code>, <code>Room.join_full</code></a></span>
       </li>
       <li>
         <b>That you got the seat you asked for.</b> A request does nothing if its shift is full

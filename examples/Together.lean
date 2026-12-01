@@ -185,7 +185,7 @@ def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
 def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
   <section class="sheet">
-    <p id="me">
+    <p id="me" class:state={st.lost}>
       {if st.lost then "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. Reload this page to join the new one."
        else match st.id with
          | none => "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number."
@@ -221,8 +221,8 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
       somebody clears the sheet.
     </p>
     <p class="switch" if={!st.lost}>
-      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}This tab is online.</label>{" "}
-      Switch it off, do something, and switch it back on: what you did waits in this tab and is sent then.
+      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>.{" "}
+      Switch this tab offline, do something, and switch it back: what you did waits in this tab and is sent then.
     </p>
     <p id="status">
       Log entries this tab has read: <span id="seen">{st.seen}</span>.{" "}
