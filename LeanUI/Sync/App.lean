@@ -75,8 +75,8 @@ def pollMs : Nat := 1000
 /-- How long a tab keeps asking without input from its user, in milliseconds. -/
 def idleMs : Nat := 180000
 /-- How long a tab waits for the answer to a request before it gives the request up, in
-milliseconds: ten ticks. Long enough for an answer that is merely slow, and a connection that
-hangs then stalls the tab for ten seconds, not for good. -/
+milliseconds: ten ticks, so that a connection that hangs stalls the tab for ten seconds and not
+for good. An answer that takes longer is asked for again, and is still applied when it arrives. -/
 def giveUpMs : Nat := 10000
 /-- How many unconfirmed messages a tab keeps at most. -/
 def maxPending : Nat := 500

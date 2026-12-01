@@ -469,9 +469,9 @@ About Together's step alone: `step_other` (a take or a leave moves only its send
 * what the wrapper owes an app, on an app with local state that sends two shared messages per
   event; the wrapper's rules for when a request is issued, given up or not issued, one by one;
 * the real program against the room over the text format, through a simulated network that
-  delays and reorders, fails requests, loses responses, answers with error pages and lets
-  requests hang: after a spell of fair delivery every tab is caught up and shows the replay of
-  the log, with everything its user did in the log once and in order;
+  delays and reorders, fails requests, loses responses, delivers some twice, answers with error
+  pages and lets requests hang: after a spell of fair delivery every tab is caught up and shows
+  the replay of the log, with everything its user did in the log once and in order;
 * the program fed arbitrary responses; the program under the real runtime in the DOM model (one
   short run); both sequencers side by side.
 

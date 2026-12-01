@@ -58,12 +58,13 @@ The randomized suites:
 * **program**: tabs running the real `Together.program` (`Shared.program`: the round trips and
   the text format) against the room's functions, through a network that delays and reorders
   requests and responses, fails some requests, loses some responses after the room acted on
-  them, answers some with an error page, and lets some requests hang with no answer at all, for
-  long or for good. One more id sends requests of its own making, under its own id and secret;
-  and requests are forged under the tabs' ids, without their secrets, or for another epoch, or as
-  garbage: each must be refused and leave the log alone. Every sheet a tab shows must keep the
-  rule, and no tab may have more requests unanswered than one and the ones it gave up. (The
-  queues stay far below `maxPending` here; the bound is the long-offline scenario's.) At
+  them, delivers some responses a second time, answers some with an error page, and lets some
+  requests hang with no answer at all, for long or for good. One more id sends requests of its
+  own making, under its own id and secret; and requests are forged under the tabs' ids, without
+  their secrets, or for another epoch, or as garbage: each must be refused and leave the log
+  alone. Every sheet a tab shows must keep the rule, and no tab may have more requests unanswered
+  than one, the ones it gave up and the responses that came twice. (The queues stay far below
+  `maxPending` here; the bound is the long-offline scenario's.) At
   checkpoints: nothing a tab's user did is lost or doubled on its screen, and its screen is the
   replay of the prefix it has with its pending messages on top; then, after a spell of fair
   delivery in which the requests that hang stay hanging, every tab must be caught up and show the
@@ -507,6 +508,10 @@ structure World where
   stalled : Array (Req Ui × Nat) := #[]
   /-- Ghost: how many requests each tab has given up. -/
   gaveUp : Array Nat
+  /-- Copies of responses that were delivered: each may arrive once more, late. -/
+  echo : Array (Req Ui × Response) := #[]
+  /-- Ghost: how many responses each tab has received a second time. -/
+  echoed : Array Nat
   /-- An id that does not run the program, with its secret. -/
   rogue : Proto.Join := { id := 0, secret := 0, epoch := 0 }
 
@@ -525,6 +530,8 @@ structure Stats where
   failedBefore : Nat := 0
   lostAfter : Nat := 0
   errorPages : Nat := 0
+  /-- Responses that reached their tab a second time. -/
+  repeated : Nat := 0
   /-- Requests that stalled on their way to the room; requests the tabs gave up; stalled requests
   that moved on and were answered after their tab had given a request up. -/
   stalled : Nat := 0
@@ -577,11 +584,12 @@ def feed (w : World) (st : Stats) (i : Nat) (msg : Together.Msg) : World × Stat
                       gaveUp := st.gaveUp + gave }
   let w := { w with tabs := w.tabs.set! i m', sent, toServer, gaveUp := w.gaveUp.modify i (· + gave) }
   (w, (st.check (okB (Together.app.shown m')) s!"tab {i} shows an invalid sheet").check
-        (w.unanswered i ≤ 1 + w.gaveUp[i]!) s!"tab {i} has more requests unanswered than one and the ones it gave up")
+        (w.unanswered i ≤ 1 + w.gaveUp[i]! + w.echoed[i]!)
+        s!"tab {i} has more requests unanswered than one, the ones it gave up and the responses that came twice")
 
 def World.new (lim : Limits) (epoch n : Nat) (st : Stats) : World × Stats := Id.run do
   let mut w : World := { srv := { lim, room := { epoch } }, tabs := #[], sent := Array.replicate n [],
-                         gaveUp := Array.replicate n 0 }
+                         gaveUp := Array.replicate n 0, echoed := Array.replicate n 0 }
   let mut st := st
   for i in [0:n] do
     let (m, cmd) := Together.program.init ""
@@ -679,12 +687,20 @@ def step (w : World) (st : Stats) : SimM (World × Stats) := do
     if fault == 2 then return ({ w with toTab := w.toTab.push (r, failure 502 "<html>502 Bad Gateway</html>") }, { st with errorPages := st.errorPages + 1 })
     if fault == 3 then return ({ w with toTab := w.toTab.push (r, ok "<html>Please log in</html>") }, { st with errorPages := st.errorPages + 1 })
     return ({ w with toTab := w.toTab.push (r, resp) }, st)
-  else if kind < 99 then
-    -- a response reaches its tab: any order
+  else if kind < 98 then
+    -- a response reaches its tab: any order. One time in twenty a copy stays on the way
     if w.toTab.isEmpty then return (w, st)
     let j ← below w.toTab.size
     let (r, resp) := w.toTab[j]!
-    return feed { w with toTab := (w.toTab.set! j w.toTab.back!).pop } st r.tab (r.k resp)
+    let echo := if (← chance 1 20) then w.echo.push (r, resp) else w.echo
+    return feed { w with toTab := (w.toTab.set! j w.toTab.back!).pop, echo } st r.tab (r.k resp)
+  else if kind == 98 then
+    -- a response arrives a second time: its tab has moved on since
+    if w.echo.isEmpty then return (w, st)
+    let j ← below w.echo.size
+    let (r, resp) := w.echo[j]!
+    let w := { w with echo := w.echo.eraseIdxIfInBounds j, echoed := w.echoed.modify r.tab (· + 1) }
+    return feed w { st with repeated := st.repeated + 1 } r.tab (r.k resp)
   else
     -- a request that hung moves on after all: it reaches the room now, and its answer goes back
     -- to a tab that may have given it up long ago
@@ -701,9 +717,10 @@ def World.settled (w : World) : Bool :=
 
 /-- A spell of fair delivery: every tab online; then, round after round, every request that has
 not stalled reaches the room, every response reaches its tab, and every tab has some input from
-its user (so that it does not stop asking) and ticks. A request that stalled stays stalled: its
-tab has to give it up, which takes ten ticks; after that a tab that is behind gets `maxReply`
-entries a round. `false` if the tabs are not all caught up after `rounds` rounds. -/
+its user (so that it does not stop asking) and ticks. A request that stalled stays stalled (its
+tab has to give it up, which takes ten ticks), and no response arrives twice. A tab that is
+behind gets `maxReply` entries a round. `false` if the tabs are not all caught up after `rounds`
+rounds. -/
 def settle (w : World) (st : Stats) (rounds : Nat := 60) : World × Stats × Bool := Id.run do
   let mut w := w
   let mut st := st
@@ -786,6 +803,7 @@ def run (worlds steps : Nat) : SimM Stats := do
 def Stats.exercised (st : Stats) : List (String × Nat) :=
   [("ops accepted", st.accepted), ("ops sent again and ignored", st.ignored),
    ("requests that failed on the way", st.failedBefore), ("responses lost after the room acted", st.lostAfter),
+   ("responses that arrived twice", st.repeated),
    ("error pages", st.errorPages), ("requests that stalled", st.stalled), ("requests given up", st.gaveUp),
    ("stalled requests answered after their tab had given one up", st.late),
    ("replays over other tabs' entries", st.replays), ("failed requests counted by the tabs", st.errors),
@@ -795,7 +813,7 @@ def Stats.exercised (st : Stats) : List (String × Nat) :=
 
 def Stats.report (st : Stats) : IO Unit := do
   IO.println s!"  {st.worlds} rooms of 5 tabs, {st.steps} steps, {st.acts} clicks, {st.requests} requests, {st.logTotal} log entries"
-  IO.println s!"  ops accepted {st.accepted}, sent again and ignored {st.ignored}; requests failed on the way {st.failedBefore}, responses lost {st.lostAfter}, error pages {st.errorPages}"
+  IO.println s!"  ops accepted {st.accepted}, sent again and ignored {st.ignored}; requests failed on the way {st.failedBefore}, responses lost {st.lostAfter}, arrived twice {st.repeated}, error pages {st.errorPages}"
   IO.println s!"  requests stalled {st.stalled}; the tabs gave up {st.gaveUp} requests; {st.late} stalled requests were answered after their tab had given one up"
   IO.println s!"  the rogue id: {st.rogueRequests} requests of its own making, {st.rogueEntries} log entries"
   IO.println s!"  refused, with the room unchanged: {st.forged} under a tab's id without its secret, {st.otherEpoch} for another epoch, {st.garbage} that are not requests"
@@ -1316,6 +1334,8 @@ def scenarios : IO Unit := do
   expectEq (w.tabs.map (·.status.replays)).toList.sum 1 "the tab whose take came second counts one replay over the other's entry"
   let m := w.tabs[0]!
   expect (!m.busy && m.status.pending == 0 && m.status.id == some 1) "caught up, the first tab waits for no request"
+  -- the times docs/SYNC.md states: a tick a second, ten seconds for an answer, three minutes without input
+  expectEq (Sync.pollMs, Sync.giveUpMs, Sync.idleMs) (1000, 10000, 180000) "the tab's times are the documented ones"
   let reply (start : Nat) (entries : List (Nat × String)) (epoch : Nat := 77) := ok (Proto.encodeReply { epoch, start, entries })
   -- what a request says: its URL, where the tab is, and the messages it carries
   let said (cmd : Cmd Together.Msg) : List (String × Option (Nat × Nat × List String)) :=
