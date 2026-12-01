@@ -10,8 +10,8 @@ shared app (`Shared.program`: the wrapper's glue and its use of the text format 
 about every list of that program's messages. Such a message is a UI event, a timer tick, or an
 HTTP response of any status and any body, so "every list of messages" covers a server that lies,
 a broken transport and replies meant for another tab. Nor is any part of the wrapper assumed to
-work: what it does with the secret, the idle stop, the requests it gives up, the bound of its
-queue and its two transports is part of the program these theorems are about.
+work: what it does with the secret, the idle stop, the requests it gives up and the bound of its
+queue is part of the program these theorems are about.
 
 * `Shared.shown_is_run`: for any shared app, any flags and every list of the program's messages,
   the shared state the program shows is the machine run from `init` over some list of (sender,
@@ -72,25 +72,17 @@ theorem Client.IsReplay.view {wire : Machine σ String} {c : Client σ String} (
 
 theorem request_client (m : Model σ L) : (request (ι := ι) m).1.client = m.client := by
   unfold request; split; · rfl
-  split; · rfl
   split <;> rfl
 
-theorem poll_client (m : Model σ L) : (poll (ι := ι) m).1.client = m.client := by
-  unfold poll; split <;> rfl
+theorem giveUp_client (m : Model σ L) : (giveUp m).client = m.client := by
+  unfold giveUp; split <;> rfl
 
-theorem kick_client (m : Model σ L) : (kick (ι := ι) m).1.client = m.client := by
-  simp [kick, poll_client, request_client]
-
-theorem giveUp_client (m : Model σ L) : (giveUp m).client = m.client := rfl
-
-/-- The three ends of a UI message: all of them leave the client as it is. -/
-theorem ui_client (resumes : Bool) (texts : List String) (m : Model σ L) :
-    (if resumes then kick (ι := ι) m else if texts.isEmpty then (m, .none) else request m).1.client = m.client := by
+/-- The two ends of a UI message: both leave the client as it is. -/
+theorem ui_client (asks : Bool) (m : Model σ L) :
+    (if asks then request (ι := ι) m else (m, .none)).1.client = m.client := by
   split
-  · exact kick_client m
-  · split
-    · rfl
-    · exact request_client m
+  · exact request_client m
+  · rfl
 
 theorem foldl_act_isReplay {wire : Machine σ String} (xs : List String) (c : Client σ String)
     (h : c.IsReplay wire) : (xs.foldl Client.act c).IsReplay wire := by
@@ -118,26 +110,20 @@ theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model �
     (h : m.client.IsReplay app.wire) : (app.step x m).1.client.IsReplay app.wire := by
   cases x with
   | ui u => simp only [Shared.step]; rw [ui_client]; exact foldl_act_isReplay _ _ h
-  | tick => simp only [Shared.step]; rw [kick_client, giveUp_client]; exact h
-  | online b => simp only [Shared.step]; rw [kick_client]; exact h
+  | tick => simp only [Shared.step]; rw [request_client, giveUp_client]; exact h
+  | online b => simp only [Shared.step]; rw [request_client]; exact h
   | joined r =>
     simp only [Shared.step]
     split
     · exact h
     · split
-      · rw [kick_client]; exact Client.isReplay_new _ _
+      · rw [request_client]; exact Client.isReplay_new _ _
       · exact h
   | synced r =>
     simp only [Shared.step]
     have h' := onReply_isReplay app.wire r { m with busy := false } h
     split
     · rw [request_client]; exact h'
-    · exact h'
-  | polled r =>
-    simp only [Shared.step]
-    have h' := onReply_isReplay app.wire r { m with polling := false } h
-    split
-    · rw [poll_client]; exact h'
     · exact h'
 
 /-! ## Every list of the program's messages -/
@@ -147,12 +133,17 @@ theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model �
 def Shared.after (app : Shared σ μ L ι) (flags : String) (msgs : List (Msg ι)) : Model σ L :=
   msgs.foldl (fun m x => (app.program.update x m).1) (app.program.init flags).1
 
+/-- A new tab's client has received nothing and done nothing. -/
+theorem Shared.init_client (app : Shared σ μ L ι) (flags : String) :
+    (app.program.init flags).1.client = Client.new app.wire 0 := by
+  simp only [Shared.program, request_client]
+
 theorem Shared.after_isReplay (app : Shared σ μ L ι) (flags : String) (msgs : List (Msg ι)) :
     (app.after flags msgs).client.IsReplay app.wire := by
   unfold Shared.after
   suffices ∀ m : Model σ L, m.client.IsReplay app.wire →
       (msgs.foldl (fun m x => (app.program.update x m).1) m).client.IsReplay app.wire from
-    this _ (by show (request _).1.client.IsReplay app.wire; rw [request_client]; exact Client.isReplay_new _ _)
+    this _ (by rw [app.init_client]; exact Client.isReplay_new _ _)
   induction msgs with
   | nil => intro m h; exact h
   | cons x xs ih => intro m h; exact ih _ (app.step_isReplay x m h)
@@ -217,26 +208,20 @@ theorem Shared.step_pending_le (app : Shared σ μ L ι) (x : Msg ι) (m : Model
     split
     · simpa using h
     · simp only [List.length_take]; omega
-  | tick => simp only [Shared.step]; rw [kick_client, giveUp_client]; exact h
-  | online b => simp only [Shared.step]; rw [kick_client]; exact h
+  | tick => simp only [Shared.step]; rw [request_client, giveUp_client]; exact h
+  | online b => simp only [Shared.step]; rw [request_client]; exact h
   | joined r =>
     simp only [Shared.step]
     split
     · exact h
     · split
-      · rw [kick_client]; exact Nat.zero_le _
+      · rw [request_client]; exact Nat.zero_le _
       · exact h
   | synced r =>
     simp only [Shared.step]
     have h' := Nat.le_trans (onReply_pending_le app.wire r { m with busy := false }) h
     split
     · rw [request_client]; exact h'
-    · exact h'
-  | polled r =>
-    simp only [Shared.step]
-    have h' := Nat.le_trans (onReply_pending_le app.wire r { m with polling := false }) h
-    split
-    · rw [poll_client]; exact h'
     · exact h'
 
 /-- **The queue of unconfirmed messages never holds more than `maxPending`**, after every list of
@@ -246,7 +231,7 @@ theorem Shared.pending_le (app : Shared σ μ L ι) (flags : String) (msgs : Lis
   unfold Shared.after
   suffices ∀ m : Model σ L, m.client.pending.length ≤ maxPending →
       (msgs.foldl (fun m x => (app.program.update x m).1) m).client.pending.length ≤ maxPending from
-    this _ (by show (request _).1.client.pending.length ≤ _; rw [request_client]; exact Nat.zero_le _)
+    this _ (by rw [app.init_client]; exact Nat.zero_le _)
   induction msgs with
   | nil => intro m h; exact h
   | cons x xs ih => intro m h; exact ih _ (app.step_pending_le x m h)

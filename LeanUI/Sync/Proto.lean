@@ -13,11 +13,10 @@ message is, and a message with a line break stays one message.
 
 * `join`: the reply is one row, `<id> <secret> <epoch>` (`Join`): the tab's id, the secret that
   goes with it, and the epoch of the log.
-* `sync`, and `wait` (the same request, which the server may hold while it has nothing to
-  return): one request does both directions, "my pending messages; the log from where I am".
-  The request (`Request`) is the row `<epoch> <id> <secret> <start> <firstSeq>` and then one row
-  per pending message it carries; the message in row `k` is the tab's op number `firstSeq + k`.
-  The reply (`Reply`) is the row `<epoch> <start>` and then one row `<sender> <message>` per log
+* `sync`: one request does both directions, "my pending messages; the log from where I am". The
+  request (`Request`) is the row `<epoch> <id> <secret> <start> <firstSeq>` and then one row per
+  pending message it carries; the message in row `k` is the tab's op number `firstSeq + k`. The
+  reply (`Reply`) is the row `<epoch> <start>` and then one row `<sender> <message>` per log
   entry, from index `start`.
 
 `epoch` names one life of the log. A sequencer that lost its log, or started it over, answers

@@ -12,13 +12,11 @@ from a state to the new state and an answer.
 * `Room.sync`: a sync request, from its body. First the gate (`Room.admit`): small enough, a
   request, for this epoch, with the secret of its id. Then the work (`Room.accept`): submit the
   request's ops to the sequencer, all under the request's own id, and answer with a slice of the
-  log, or hold the request if it may wait and there is nothing to return.
-* `Room.resume`: a held request is answered.
+  log.
 
-`Room.Req` names the three, and `Room.step` applies one. `LeanUI.Server.Sync` is the HTTP route
-around `Room.step`: it reads the body, applies the step to the state atomically, writes the
-answer (`Answer.status`, `Answer.body`), and keeps a held request waiting until the room changes
-or its time is up.
+`Room.Req` names the two, and `Room.step` applies one. `LeanUI.Server.Sync` is the HTTP route
+around `Room.step`: it reads the body, applies the step to the state atomically, and writes the
+answer (`Answer.status`, `Answer.body`).
 
 **Identity.** A tab is the id `join` gave it together with that id's secret. There is no login,
 and a reload is a new tab. A request is admitted only with the secret of its id, and what it
@@ -33,8 +31,8 @@ Nothing is kept: when the process ends, or the room starts over, the log is gone
 
 * a body over `maxBytes`, or with more than `maxMsgs` messages, or with more than `maxMsgBytes`
   bytes of messages: refused. So no log entry is longer than `maxMsgBytes`;
-* a reply carries at most `maxReply` entries: a tab that is further behind asks again;
-* at most `maxWaiting` requests are held: one more that would wait is answered at once;
+* a reply carries at most `maxReply` entries: a tab that is further behind gets the next ones
+  with its next request;
 * after `maxIds` ids, the next `join` starts the room over, under the next epoch;
 * a request that would make the log longer than `maxLog` starts the room over instead, and is
   told that its epoch is gone.
@@ -69,15 +67,10 @@ structure Limits where
   maxMsgBytes : Nat := Proto.maxMsgBytes
   /-- Log entries in one reply. -/
   maxReply : Nat := 500
-  /-- Requests held at once (long poll). -/
-  maxWaiting : Nat := 64
   /-- Ids given out in one epoch. -/
   maxIds : Nat := 1000
   /-- Log entries in one epoch. -/
   maxLog : Nat := 10000
-  /-- How long a request is held at most, in milliseconds. Only the route uses it. Keep it well
-  below the time after which a tab gives a request up (`giveUpMs` of `LeanUI.Sync.App`, 30 s). -/
-  waitMs : Nat := 5000
 
 /-- The state of a room: one life of one log, and who may write to it. -/
 structure Room where
@@ -87,8 +80,6 @@ structure Room where
   seq : Sequencer String := {}
   /-- The secrets of the ids given out in this epoch: id `i + 1` has `secrets[i]`. -/
   secrets : Array Nat := #[]
-  /-- How many requests are held now. -/
-  waiting : Nat := 0
 
 /-- What a room answers. -/
 inductive Answer where
@@ -96,9 +87,6 @@ inductive Answer where
   | joined (j : Proto.Join)
   /-- To a sync request: a slice of the log. -/
   | entries (r : Proto.Reply)
-  /-- To a sync request that may wait, when there is nothing to return: it is held. `Room.resume`
-  with the same `epoch` and `start` answers it later. -/
-  | hold (epoch start : Nat)
   /-- The request is for another epoch: this log is not the one its tab replays. -/
   | gone
   /-- An id this epoch did not give out, or not the secret that goes with the id. -/
@@ -117,8 +105,6 @@ def Answer.status : Answer → Nat
   | .refused => 403
   | .malformed => 400
   | .tooLarge => 413
-  -- never sent: a held request is answered by `Room.resume`
-  | .hold .. => 500
 
 /-- The body of an answer, in the text format of `LeanUI.Sync.Proto`. -/
 def Answer.body : Answer → String
@@ -128,11 +114,10 @@ def Answer.body : Answer → String
   | .refused => "unknown id or wrong secret"
   | .malformed => "not a sync request"
   | .tooLarge => "request too large"
-  | .hold .. => "held"
 
 namespace Room
 
-/-- The room after it started over: the next epoch, an empty log, no ids, nothing held. -/
+/-- The room after it started over: the next epoch, an empty log, no ids. -/
 def startOver (st : Room) : Room := { epoch := st.epoch + 1 }
 
 /-- `join`: the next id of this epoch, with `secret` (the caller draws it at random). If this
@@ -160,44 +145,29 @@ def admit (lim : Limits) (st : Room) (body : String) : Except Answer Proto.Reque
       else .ok q
 
 /-- An admitted request: its ops are submitted to the sequencer, in order, and the answer is the
-log from where the tab is. If the request may wait and there is nothing to return, it is held
-instead, unless `maxWaiting` requests are held already. If the ops would make the log longer than
-`maxLog`, none is submitted and the room starts over. -/
-def accept (lim : Limits) (st : Room) (q : Proto.Request) (wait : Bool) : Room × Answer :=
+log from where the tab is, at most `maxReply` entries of it. If the ops would make the log longer
+than `maxLog`, none is submitted and the room starts over. -/
+def accept (lim : Limits) (st : Room) (q : Proto.Request) : Room × Answer :=
   let seq := q.ops.foldl Sequencer.submit st.seq
   if lim.maxLog < seq.log.size then (st.startOver, .gone)
-  else
-    let es := seq.slice q.start lim.maxReply
-    if wait && es.isEmpty && st.waiting < lim.maxWaiting then
-      ({ st with seq, waiting := st.waiting + 1 }, .hold st.epoch q.start)
-    else ({ st with seq }, .entries { epoch := st.epoch, start := q.start, entries := es })
+  else ({ st with seq }, .entries { epoch := st.epoch, start := q.start, entries := seq.slice q.start lim.maxReply })
 
-/-- A sync request, from its body. `wait`: the request may be held. -/
-def sync (lim : Limits) (st : Room) (body : String) (wait : Bool) : Room × Answer :=
+/-- A sync request, from its body. -/
+def sync (lim : Limits) (st : Room) (body : String) : Room × Answer :=
   match st.admit lim body with
   | .error a => (st, a)
-  | .ok q => st.accept lim q wait
-
-/-- A held request is answered: with the log from `start`, or with `gone` if the room started
-over while it was held. -/
-def resume (lim : Limits) (st : Room) (epoch start : Nat) : Room × Answer :=
-  if st.epoch != epoch then (st, .gone)
-  else ({ st with waiting := st.waiting - 1 },
-        .entries { epoch, start, entries := st.seq.slice start lim.maxReply })
+  | .ok q => st.accept lim q
 
 /-- A request to a room. -/
 inductive Req where
   | join (secret : Nat)
-  /-- A sync request with any body. `wait`: it may be held. -/
-  | sync (body : String) (wait : Bool)
-  /-- A held request is answered. -/
-  | resume (epoch start : Nat)
+  /-- A sync request with any body. -/
+  | sync (body : String)
 
 /-- One request: the new state and the answer. This is the function a route applies. -/
 def step (lim : Limits) (st : Room) : Req → Room × Answer
   | .join secret => st.join lim secret
-  | .sync body wait => st.sync lim body wait
-  | .resume epoch start => st.resume lim epoch start
+  | .sync body => st.sync lim body
 
 end Room
 end LeanUI.Sync

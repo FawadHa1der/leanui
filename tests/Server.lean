@@ -10,9 +10,8 @@ public import LeanUI.Testing.Harness
 Everything below runs without a network: routes are called with hand-made requests, the
 server-driven pages are driven by `LeanUI.Server.Testing.Client` (SSR → claim → `h`/`e`/`c` →
 `Testing.Dom`), and the `Std.Http` adapter is exercised over `Std.Http`'s in-memory mock
-transport. The route of a room of shared state (`LeanUI.Server.Sync`) is called the same way,
-with real waiting. The last section measures the session-actor design against a shared-table
-design.
+transport. The route of a room of shared state (`LeanUI.Server.Sync`) is called the same way.
+The last section measures the session-actor design against a shared-table design.
 
     .lake/build/bin/leanui-server-tests [--bench]
 -/
@@ -565,28 +564,15 @@ def testHttpAdapter : IO Unit := withSite {} fun _ site => do
 
 /-! ## The route of a room of shared state -/
 
-/-- A call that must end: after `ms` without an answer the test fails instead of hanging the run. -/
-def ended (what : String) (ms : Nat) (t : Task (Except IO.Error α)) : IO α := do
-  let t0 ← IO.monoMsNow
-  while !(← IO.hasFinished t) do
-    if (← IO.monoMsNow) - t0 > ms then throw (IO.userError s!"FAILED: {what}: no answer after {ms} ms")
-    IO.sleep 5
-  IO.ofExcept t.get
-
-/-- `LeanUI.Server.Sync`: the three requests of a room through the route, with real waiting. The
-decisions themselves are the pure functions of `LeanUI.Sync.Room` (`tests/Sync.lean` and
-`LeanUI.Proofs.SyncRoom`); here: the statuses, the body in and out, and the held request. -/
+/-- `LeanUI.Server.Sync`: the two requests of a room through the route. The decisions themselves
+are the pure functions of `LeanUI.Sync.Room` (`tests/Sync.lean` and `LeanUI.Proofs.SyncRoom`);
+here: the statuses, the body in and out, the header, which requests the route answers, and
+writers on several threads at once. -/
 def testSyncRoute : IO Unit := do
-  let room ← SyncRoom.new { waitMs := 1200, maxWaiting := 1 }
+  let room ← SyncRoom.new
   let site := Route.under "/together" room.route
   let post (path body : String) : IO Res := run site (Req.post s!"/together/{path}" body)
   let entries (r : Res) : Option (List (Nat × String)) := (Sync.Proto.decodeReply r.bodyText).map (·.entries)
-  -- wait (two seconds at most) until the room holds a request
-  let untilHeld (room : SyncRoom) : IO Unit := do
-    let mut tries := 0
-    while (← room.state).waiting == 0 && tries < 400 do
-      IO.sleep 5
-      tries := tries + 1
   -- join: an id, a secret from the operating system, the epoch
   let j ← post "join" ""
   expectEq (j.status, j.header? "cache-control") (200, some "no-store") "join"
@@ -597,92 +583,50 @@ def testSyncRoute : IO Unit := do
   expect (a.secret != b.secret && a.secret ≥ 2 ^ 64 && b.secret ≥ 2 ^ 64 && a.secret < 2 ^ 128) "secrets of 128 random bits"
   let other ← SyncRoom.new
   expect ((← other.state).epoch != a.epoch) "another room has another epoch"
-  expectEq (← run site (Req.get "/together/join")).status 404 "join is a POST"
   let req (j : Sync.Proto.Join) (start firstSeq : Nat) (msgs : List String) : String :=
     Sync.Proto.encodeRequest { epoch := j.epoch, id := j.id, secret := j.secret, start, firstSeq, msgs }
   -- sync: messages in, the log out, whatever text they hold
   let r ← post "sync" (req a 0 0 ["one\ntwo three\\", "t 0"])
   expectEq (r.status, entries r) (200, some [(1, "one\ntwo three\\"), (1, "t 0")]) "sync"
+  expectEq (entries (← post "sync" (req b 0 0 []))) (some [(1, "one\ntwo three\\"), (1, "t 0")]) "the other tab gets the log"
   -- the refusals
   expectEq (← post "sync" (req { a with secret := b.secret } 2 2 ["x"])).status 403 "another tab's secret"
-  expectEq (← post "wait" (req { a with id := 9 } 2 2 ["x"])).status 403 "an id nobody was given"
+  expectEq (← post "sync" (req { a with id := 9 } 2 2 ["x"])).status 403 "an id nobody was given"
   expectEq (← post "sync" (req { a with epoch := a.epoch + 1 } 2 2 ["x"])).status 409 "another epoch"
   expectEq (← post "sync" "<html>").status 400 "not a request"
   expectEq (← run site (Req.ofTarget "POST" "/together/sync" #[] (ByteArray.mk #[0x37, 0xff, 0xfe]))).status 400 "not UTF-8"
   expectEq (← post "sync" (req a 2 2 ["".pushn 'x' 5000])).status 413 "too large"
-  expectEq (← room.state).seq.log.size 2 "none of them reached the log"
-  -- sync with nothing to return is answered at once, with nothing: only `wait` is ever held
-  let t0 ← IO.monoMsNow
-  let r ← ended "sync with nothing to return" 6000 (← IO.asTask (post "sync" (req a 2 2 [])))
-  expect (r.status == 200 && entries r == some [] && (← IO.monoMsNow) - t0 < 600 && (← room.state).waiting == 0)
-    "sync with nothing to return is answered at once"
+  -- with nothing to return, the answer is a reply with no entries
+  let r ← post "sync" (req a 2 2 [])
+  expectEq (r.status, entries r) (200, some []) "sync with nothing to return"
   -- every answer of the room says no-store: a reply and a refusal as well as join
   expectEq (r.header? "cache-control") (some "no-store") "no-store on a reply"
   expectEq ((← post "sync" "<html>").header? "cache-control") (some "no-store") "no-store on a refusal"
-  -- wait: answered at once when there is something to return
-  let r ← post "wait" (req b 0 0 [])
-  expectEq (entries r) (some [(1, "one\ntwo three\\"), (1, "t 0")]) "wait, with entries to return"
-  -- wait: held while there is nothing; one more is beyond the cap and answered at once
-  let waiter ← IO.asTask (post "wait" (req b 2 0 []))
-  untilHeld room
-  expect (!(← IO.hasFinished waiter) && (← room.state).waiting == 1) "a waiting request with nothing to get is held"
-  -- (the time limits below tell "at once" from "after waitMs", with room for a slow machine)
-  let t0 ← IO.monoMsNow
-  let r ← ended "a waiting request beyond the cap" 6000 (← IO.asTask (post "wait" (req a 2 2 [])))
-  expect (r.status == 200 && entries r == some [] && (← IO.monoMsNow) - t0 < 600) "beyond the cap a waiting request is answered at once"
-  -- the log grows: the held request is answered with the new entry
-  let t0 ← IO.monoMsNow
-  discard <| post "sync" (req a 2 2 ["three"])
-  let r ← ended "the held request, after the log grew" 6000 waiter
-  expect (entries r == some [(1, "three")] && (← IO.monoMsNow) - t0 < 600) "the held request is answered when the log grows"
-  expectEq (← room.state).waiting 0 "and is no longer counted"
-  -- nobody writes: answered with nothing when the time is up
-  let t0 ← IO.monoMsNow
-  let r ← ended "a held request, when its time is up" 6000 (← IO.asTask (post "wait" (req b 3 0 [])))
-  let dt := (← IO.monoMsNow) - t0
-  expect (r.status == 200 && entries r == some [] && dt ≥ 1100 && dt < 6000) s!"a held request is answered with nothing after waitMs ({dt} ms)"
-  expect ((← room.state).waiting == 0 && (← room.live.get).held.isEmpty) "and is no longer counted or listed"
-  -- the room starts over while a request is held: the request is told its epoch is over
-  let room ← SyncRoom.new { waitMs := 5000, maxIds := 1 }
-  let site := Route.under "/r" room.route
-  let some c := Sync.Proto.decodeJoin (← run site (Req.post "/r/join" "")).bodyText | throw (IO.userError "FAILED: join")
-  let waiter ← IO.asTask (run site (Req.post "/r/wait" (req c 0 0 [])))
-  untilHeld room
-  expectEq (← room.state).waiting 1 "the room holds the request"
-  let t0 ← IO.monoMsNow
-  let some d := Sync.Proto.decodeJoin (← run site (Req.post "/r/join" "")).bodyText | throw (IO.userError "FAILED: join")
-  expect (d.id == 1 && d.epoch == c.epoch + 1) "the join after the last id starts the room over"
-  let r ← ended "a request held by a room that started over" 6000 waiter
-  expect (r.status == 409 && (← IO.monoMsNow) - t0 < 1000) "a request held by the old room is told so at once"
-  expectEq (← room.state).waiting 0 "the new room holds nothing"
-  -- eight tabs keep a waiting request open while a ninth writes: no change is missed
-  let room ← SyncRoom.new { waitMs := 3000 }
+  -- the route answers these two requests and nothing else: the next route gets the rest
+  expectEq (← run site (Req.get "/together/join")).status 404 "join is a POST"
+  expectEq (← run site (Req.get "/together/sync")).status 404 "sync is a POST"
+  for path in ["", "log", "sync/1", "join/sync"] do
+    expectEq (← post path (req a 2 2 ["x"])).status 404 s!"POST {path.quote} is not a request of a room"
+  expectEq (← room.state).seq.log.size 2 "none of them reached the log"
+  -- eight tabs write at once, each from its own task: the room is one writer, so every message
+  -- is in the log once, in its tab's order, and every tab has its own id
+  let room ← SyncRoom.new
   let site := Route.under "/s" room.route
-  let joinS : IO Sync.Proto.Join := do
+  let each := 200
+  let writers ← (List.range 8).toArray.mapM fun _ => IO.asTask do
     let some j := Sync.Proto.decodeJoin (← run site (Req.post "/s/join" "")).bodyText | throw (IO.userError "FAILED: join")
-    return j
-  let writer ← joinS
-  let readers ← (List.range 8).toArray.mapM fun _ => joinS
-  let total := 60
-  let tasks ← readers.mapM fun j => IO.asTask do
-    let mut got : Array (Nat × String) := #[]
-    let mut slowest := 0
-    while got.size < total do
-      let t0 ← IO.monoMsNow
-      let r ← run site (Req.post "/s/wait" (req j got.size 0 []))
-      slowest := max slowest ((← IO.monoMsNow) - t0)
-      let some es := entries r | throw (IO.userError s!"FAILED: a reader was answered {r.status}")
-      got := got ++ es.toArray
-    return (got, slowest)
-  for k in [0:total] do
-    IO.sleep 5
-    discard <| run site (Req.post "/s/sync" (req writer k k [s!"m{k}"]))
-  for t in tasks do
-    let (got, slowest) ← ended "a reader of the whole log" 30000 t
-    expect (got.toList == (List.range total).map fun k => (writer.id, s!"m{k}")) "a reader got the whole log, in order"
-    expect (slowest < 1500) s!"no held request missed a change (the slowest took {slowest} ms of a waitMs of 3000)"
-  let live ← room.live.get
-  expect (live.room.waiting == 0 && live.held.isEmpty && live.room.seq.log.size == total) "nothing is held at the end"
+    let mut seen := 0
+    for k in [0:each] do
+      let r ← run site (Req.post "/s/sync" (req j seen k [s!"m{k}"]))
+      let some es := entries r | throw (IO.userError s!"FAILED: a writer was answered {r.status}")
+      seen := seen + es.length
+    return j.id
+  let ids ← writers.mapM fun t => do IO.ofExcept (← IO.wait t)
+  let log := (← room.state).seq.log.toList
+  expectEq (ids.qsort (· < ·)).toList ((List.range 8).map (· + 1)) "eight writers, eight ids"
+  expectEq log.length (8 * each) "every message of eight concurrent writers is in the log once"
+  for id in ids do
+    expect ((log.filter (·.1 == id)).map (·.2) == (List.range each).map fun k => s!"m{k}") s!"the messages of tab {id} are in the log in order"
   -- over Std.Http: a join and a sync on one connection
   let room ← SyncRoom.new
   let site := Route.under "/together" room.route
@@ -692,7 +636,7 @@ def testSyncRoute : IO Unit := do
   let text := req e 0 0 ["é\n"]
   let (head, body) := splitResponse (← rawHttp site s!"POST /together/sync HTTP/1.1\r\nHost: t\r\nContent-Length: {text.utf8ByteSize}\r\n\r\n{text}")
   expect (head.startsWith "HTTP/1.1 200" && (Sync.Proto.decodeReply (String.fromUTF8! body)).map (·.entries) == some [(1, "é\n")]) s!"sync over HTTP: {head}"
-  IO.println "  the route of a room (join, sync, wait: held, woken, timed out, capped, started over, 8 readers and a writer; 400/403/409/413; over Std.Http): ok"
+  IO.println "  the route of a room (join, sync, 400/403/404/409/413, no-store, 1,600 messages from 8 tasks; over Std.Http): ok"
 
 /-! ## The CLI -/
 
