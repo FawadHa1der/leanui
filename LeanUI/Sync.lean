@@ -5,8 +5,9 @@ module
 Several visitors share one state, with no merge logic. A single writer, the sequencer, puts
 messages into one ordered, append-only log. Every tab replays that log with the same step function
 and keeps its own unconfirmed messages on top (the optimistic view). A multi-user interleaving is
-then just a list of (sender, message) entries, so a rule an app has proved for every such list
-holds for the state every tab computes.
+then just a list of (sender, message) entries, so what an app has proved for every such list
+carries over to what a tab shows. The two proof modules named below say exactly how, and under
+which assumptions.
 
 ```
  tab A                                sequencer                       tab B
@@ -35,7 +36,8 @@ Everything here is generic in the `Machine`, the shared and pure half of an app:
 
 `LeanUI.Proofs.Sync` proves what these definitions guarantee, for every machine and every order of
 user actions, deliveries and replies; its header says what that model assumes.
-`LeanUI.Sync.App` turns a shared app into an ordinary `Program`.
+`LeanUI.Sync.App` turns a shared app into an ordinary `Program`, and `LeanUI.Proofs.SyncApp`
+proves what that program shows whatever the network does.
 
 This module imports nothing (`Init` only). The definitions are small and over lists, because the
 proofs are about exactly these definitions and tabs run exactly this code.

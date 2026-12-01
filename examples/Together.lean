@@ -11,7 +11,8 @@ log and shows its own unconfirmed messages on top.
 
 A visitor is the id the sequencer gave their tab ("Visitor 3"); there is no name to type. The
 shared step is told who sent each message, so a message can take or leave a seat only for its own
-sender.
+sender. A visitor is a tab, not a person: someone who opens the page twice, or reloads it, is two
+visitors, and the seat of a tab that is gone stays taken.
 
 The shared logic is the pure function `Seats.step`. `examples/TogetherProofs.lean` proves that
 after every list of (sender, message) entries no shift has more people than seats and nobody

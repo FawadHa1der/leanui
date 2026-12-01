@@ -6,6 +6,7 @@ public import LeanUI.Proofs.SyncApp
 # What is proved about Together
 
 The sheet's rule is `Ok`: no shift has more people than seats, and nobody holds two seats.
+"Nobody" is no visitor id, which is a tab: the rule cannot know that two tabs are one person.
 
 * `step_ok`, `run_ok`: every message keeps the rule, whoever sent it, so it holds after every
   list of (sender, message) entries. This is a statement about one pure function.
