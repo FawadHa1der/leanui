@@ -10,14 +10,16 @@ shared app (`Shared.program`: the wrapper's glue and its use of the text format 
 about every list of that program's messages. Such a message is a UI event, a timer tick, or an
 HTTP response of any status and any body, so "every list of messages" covers a server that lies,
 a broken transport and replies meant for another tab. Nor is any part of the wrapper assumed to
-work: what it does with the secret, the idle stop and its two transports is part of the program
-these theorems are about.
+work: what it does with the secret, the idle stop, the requests it gives up, the bound of its
+queue and its two transports is part of the program these theorems are about.
 
 * `Shared.shown_is_run`: for any shared app, any flags and every list of the program's messages,
   the shared state the program shows is the machine run from `init` over some list of (sender,
   string) entries.
 * `Shared.shown_inv`: so a rule the app has proved for every list of (sender, message) entries
   holds on what the program shows, with no assumption about the server, other tabs or identity.
+* `Shared.pending_le`: after every such list the tab holds at most `maxPending` unconfirmed
+  messages.
 
 "What the program shows" is `Shared.shown`: the shared state `Shared.program` hands to the app's
 `view` (`Shared.view_eq`). Nothing here is about the `Html` the app's `view` makes of it.
@@ -31,7 +33,7 @@ Trusted here: that the runtime runs a program as `Shared.after` does, `init` onc
 which no proof covers; `tests/Sync.lean` checks it on one short run in the DOM model.
 
 No `sorry`, standard axioms only: the `#guard_msgs` blocks at the end check that on every
-`lake build` for the three theorems named above, and so for everything their proofs use.
+`lake build` for the four theorems named above, and so for everything their proofs use.
 -/
 @[expose] public section
 namespace LeanUI.Sync
@@ -79,6 +81,8 @@ theorem poll_client (m : Model σ L) : (poll (ι := ι) m).1.client = m.client :
 theorem kick_client (m : Model σ L) : (kick (ι := ι) m).1.client = m.client := by
   simp [kick, poll_client, request_client]
 
+theorem giveUp_client (m : Model σ L) : (giveUp m).client = m.client := rfl
+
 theorem foldl_act_isReplay {wire : Machine σ String} (xs : List String) (c : Client σ String)
     (h : c.IsReplay wire) : (xs.foldl Client.act c).IsReplay wire := by
   induction xs generalizing c with
@@ -105,7 +109,7 @@ theorem Shared.step_isReplay (app : Shared σ μ L ι) (x : Msg ι) (m : Model �
     (h : m.client.IsReplay app.wire) : (app.step x m).1.client.IsReplay app.wire := by
   cases x with
   | ui u => simp only [Shared.step]; rw [kick_client]; exact foldl_act_isReplay _ _ h
-  | tick => simp only [Shared.step]; rw [kick_client]; exact h
+  | tick => simp only [Shared.step]; rw [kick_client, giveUp_client]; exact h
   | online b => simp only [Shared.step]; rw [kick_client]; exact h
   | joined r =>
     simp only [Shared.step]
@@ -165,6 +169,79 @@ theorem Shared.shown_inv (app : Shared σ μ L ι) (P : σ → Prop)
   obtain ⟨es, hes⟩ := app.shown_is_run flags msgs
   rw [hes]; exact wire_inv app.machine app.codec P hP es
 
+/-! ## The queue of unconfirmed messages is bounded -/
+
+theorem foldl_act_pending (xs : List String) (c : Client σ String) :
+    (xs.foldl Client.act c).pending = c.pending ++ xs := by
+  induction xs generalizing c with
+  | nil => simp
+  | cons x xs ih => rw [List.foldl_cons, ih]; simp [Client.act]
+
+theorem Client.receive_pending_le (wire : Machine σ String) (c : Client σ String) (start : Nat)
+    (entries : List (Nat × String)) : (c.receive wire start entries).pending.length ≤ c.pending.length := by
+  unfold Client.receive
+  split
+  · simp only [List.length_drop]; omega
+  · exact Nat.le_refl _
+
+theorem onReply_pending_le (wire : Machine σ String) (r : Response) (m : Model σ L) :
+    (onReply wire r m).1.client.pending.length ≤ m.client.pending.length := by
+  unfold onReply
+  split
+  · exact Nat.le_refl _
+  · split
+    · exact Nat.le_refl _
+    · split
+      · exact Nat.le_refl _
+      · split
+        · exact Nat.le_refl _
+        · exact Client.receive_pending_le _ _ _ _
+
+/-- One step of the real program keeps the queue within `maxPending`, whatever the message. -/
+theorem Shared.step_pending_le (app : Shared σ μ L ι) (x : Msg ι) (m : Model σ L)
+    (h : m.client.pending.length ≤ maxPending) : (app.step x m).1.client.pending.length ≤ maxPending := by
+  cases x with
+  | ui u =>
+    simp only [Shared.step]
+    rw [kick_client]
+    simp only [foldl_act_pending, List.length_append]
+    split
+    · simpa using h
+    · simp only [List.length_take]; omega
+  | tick => simp only [Shared.step]; rw [kick_client, giveUp_client]; exact h
+  | online b => simp only [Shared.step]; rw [kick_client]; exact h
+  | joined r =>
+    simp only [Shared.step]
+    split
+    · exact h
+    · split
+      · rw [kick_client]; exact Nat.zero_le _
+      · exact h
+  | synced r =>
+    simp only [Shared.step]
+    have h' := Nat.le_trans (onReply_pending_le app.wire r { m with busy := false }) h
+    split
+    · rw [request_client]; exact h'
+    · exact h'
+  | polled r =>
+    simp only [Shared.step]
+    have h' := Nat.le_trans (onReply_pending_le app.wire r { m with polling := false }) h
+    split
+    · rw [poll_client]; exact h'
+    · exact h'
+
+/-- **The queue of unconfirmed messages never holds more than `maxPending`**, after every list of
+the program's messages: however long a tab is offline and whatever the server answers. -/
+theorem Shared.pending_le (app : Shared σ μ L ι) (flags : String) (msgs : List (Msg ι)) :
+    (app.after flags msgs).client.pending.length ≤ maxPending := by
+  unfold Shared.after
+  suffices ∀ m : Model σ L, m.client.pending.length ≤ maxPending →
+      (msgs.foldl (fun m x => (app.program.update x m).1) m).client.pending.length ≤ maxPending from
+    this _ (by show (request _).1.client.pending.length ≤ _; rw [request_client]; exact Nat.zero_le _)
+  induction msgs with
+  | nil => intro m h; exact h
+  | cons x xs ih => intro m h; exact ih _ (app.step_pending_le x m h)
+
 /-! ## Axiom audit (checked on every build) -/
 
 /-- info: 'LeanUI.Sync.Shared.shown_is_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -173,5 +250,7 @@ theorem Shared.shown_inv (app : Shared σ μ L ι) (P : σ → Prop)
 #guard_msgs in #print axioms Shared.shown_inv
 /-- info: 'LeanUI.Sync.Shared.view_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Shared.view_eq
+/-- info: 'LeanUI.Sync.Shared.pending_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Shared.pending_le
 
 end LeanUI.Sync

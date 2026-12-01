@@ -35,9 +35,21 @@ entries, or if it was the waiting request and the timer has ticked since it was 
 server did hold it). Otherwise the tab waits for the next tick. So a server that answers at once
 with nothing, or with an error, is asked again at the pace of the timer.
 
+**A request with no answer is given up.** The tab counts the timer ticks since it issued a
+request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
+flight: the tab counts a failed request and asks again, so a connection that hangs cannot stall
+it for good. A server must therefore hold a waiting request for less than `giveUpMs`. If the
+answer still arrives, it is taken like any other reply, and `Client.receive` uses only what is
+new in it.
+
 **Idle tabs stop asking.** After `idleMs` without input from its user (counted in timer ticks) a
 tab is paused: it issues no request and stops its timer, and the waiting request, when it comes
 back, is not issued again. The next input (any UI message, or the offline switch) resumes it.
+
+**The queue of unconfirmed messages is bounded.** A tab keeps at most `maxPending` of them. While
+the queue is full, shared messages are not queued (`Status.full`, for a view to show and to
+disable its controls); there is room again as soon as the log confirms some. A message longer
+than `Proto.maxMsgBytes` is never queued: it could not be sent.
 
 **Lost.** When the server answers that the tab's epoch is over (the server was restarted, or the
 room started over at one of its limits), the tab stops for good and says so (`Status.lost`): its
@@ -46,11 +58,13 @@ user has to reload, which joins the new log as a new tab.
 **Proved** (`LeanUI.Proofs.SyncApp`): after every list of this program's messages, which are UI
 events, ticks and responses of any status and any body, the shared state the program shows is the
 machine run from `init` over some list of (sender, string) entries. So a rule the app has proved
-for every such list holds on what the program shows, whatever the server and the network do.
+for every such list holds on what the program shows, whatever the server and the network do. And
+the queue never holds more than `maxPending` messages.
 
 **Not proved**: that the round trips do their job (that a pending message reaches the log, that a
-tab catches up, that the tab stops and resumes as described). `tests/Sync.lean` runs this program
-against the room, through a network with faults, and checks that on simulated runs.
+tab catches up, that the tab gives a request up, stops and resumes as described).
+`tests/Sync.lean` runs this program against the room, through a network with faults, and checks
+that on simulated runs.
 -/
 @[expose] public section
 namespace LeanUI.Sync
@@ -62,6 +76,12 @@ new, in milliseconds. -/
 def retryMs : Nat := 2000
 /-- How long a tab keeps asking without input from its user, in milliseconds. -/
 def idleMs : Nat := 180000
+/-- How long a tab waits for the answer to a request before it gives the request up, in
+milliseconds. A server must hold a waiting request for less than this (`Limits.waitMs` is five
+seconds by default). -/
+def giveUpMs : Nat := 30000
+/-- How many unconfirmed messages a tab keeps at most. -/
+def maxPending : Nat := 500
 
 /-- What a view may show about the connection. -/
 structure Status where
@@ -78,12 +98,15 @@ structure Status where
   seen : Nat
   /-- Own messages that are not confirmed yet. -/
   pending : Nat
+  /-- The queue of unconfirmed messages is full (`maxPending`): shared messages are not queued
+  until the log confirms some. -/
+  full : Bool
   /-- Replies applied. -/
   syncs : Nat
   /-- Replies that brought other tabs' entries while this tab had messages pending: what was
   still pending afterwards was replayed on top of them. -/
   replays : Nat
-  /-- Requests that failed, or whose reply could not be read. -/
+  /-- Requests that failed, whose reply could not be read, or that were given up. -/
   errors : Nat
 
 /-- The messages of a shared app's `Program`. -/
@@ -123,12 +146,12 @@ structure Model (σ L : Type) where
   secret : Nat := 0
   epoch : Nat := 0
   online : Bool := true
-  /-- A `join` or `sync` request is in flight. -/
+  /-- A `join` or `sync` request is in flight, and the timer ticks since it was issued. -/
   busy : Bool := false
-  /-- The waiting request (long poll) is in flight. -/
+  asked : Nat := 0
+  /-- The waiting request (long poll) is in flight, and the timer ticks since it was issued. -/
   polling : Bool := false
-  /-- The waiting request was issued after the last tick. -/
-  quick : Bool := false
+  waited : Nat := 0
   long : Bool := true
   lost : Bool := false
   /-- Timer ticks since the last input from the user. -/
@@ -154,8 +177,8 @@ def Model.paused (m : Model σ L) : Bool := idleMs ≤ m.idle * m.period
 
 def Model.status (m : Model σ L) : Status :=
   { id := if m.joined then some m.client.id else none, online := m.online, lost := m.lost, paused := m.paused,
-    seen := m.client.seen, pending := m.client.pending.length, syncs := m.syncs, replays := m.replays,
-    errors := m.errors }
+    seen := m.client.seen, pending := m.client.pending.length, full := maxPending ≤ m.client.pending.length,
+    syncs := m.syncs, replays := m.replays, errors := m.errors }
 
 /-- The body of a sync request: "my pending messages; the log from where I am". -/
 def syncBody (m : Model σ L) : String := Proto.encodeRequest (Proto.request m.epoch m.secret m.client)
@@ -164,14 +187,14 @@ def syncBody (m : Model σ L) : String := Proto.encodeRequest (Proto.request m.e
 only when there is something to send (the waiting request does the listening). -/
 def request (m : Model σ L) : Model σ L × Cmd (Msg ι) :=
   if !m.online || m.busy || m.lost || m.paused then (m, .none)
-  else if !m.joined then ({ m with busy := true }, .fetch { method := "POST", url := "join" } .joined)
+  else if !m.joined then ({ m with busy := true, asked := 0 }, .fetch { method := "POST", url := "join" } .joined)
   else if m.long && m.client.pending.isEmpty then (m, .none)
-  else ({ m with busy := true }, .fetch { method := "POST", url := "sync", body := syncBody m } .synced)
+  else ({ m with busy := true, asked := 0 }, .fetch { method := "POST", url := "sync", body := syncBody m } .synced)
 
 /-- Long-poll mode: keep one waiting request open. -/
 def poll (m : Model σ L) : Model σ L × Cmd (Msg ι) :=
   if !m.long || !m.online || m.lost || m.paused || !m.joined || m.polling then (m, .none)
-  else ({ m with polling := true, quick := true },
+  else ({ m with polling := true, waited := 0 },
         .fetch { method := "POST", url := "wait", body := syncBody m } .polled)
 
 /-- Start whatever should be in flight and is not. -/
@@ -179,6 +202,14 @@ def kick (m : Model σ L) : Model σ L × Cmd (Msg ι) :=
   let (m, c1) := request (ι := ι) m
   let (m, c2) := poll (ι := ι) m
   (m, .batch #[c1, c2])
+
+/-- A request that has had no answer for `giveUpMs` no longer counts as in flight, and is counted
+as a failed request. The next `kick` asks again. -/
+def giveUp (m : Model σ L) : Model σ L :=
+  let late (ticks : Nat) : Bool := giveUpMs ≤ ticks * m.period
+  let sync := m.busy && late m.asked
+  let wait := m.polling && late m.waited
+  { m with busy := m.busy && !sync, polling := m.polling && !wait, errors := m.errors + sync.toNat + wait.toNat }
 
 /-- A response to a sync request arrived (to a round trip or to the waiting request). If it is a
 reply for this tab's epoch, its entries are applied. Returns the model, and whether the reply
@@ -208,12 +239,13 @@ def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L
     let m := { m with loc, idle := 0 }
     -- without an id, or once the log is lost, nothing shared can be done (views disable their
     -- controls then): the tab would show a change that can never reach a log. Nor is a message
-    -- queued that is too long for any request.
+    -- queued that is too long for any request, or that the queue has no room for.
     let texts := if !m.joined || m.lost then []
-      else (shared.map app.codec.enc).filter (·.utf8ByteSize ≤ Proto.maxMsgBytes)
+      else ((shared.map app.codec.enc).filter (·.utf8ByteSize ≤ Proto.maxMsgBytes)).take
+        (maxPending - m.client.pending.length)
     kick { m with client := texts.foldl Client.act m.client }
   | .online b, m => kick { m with online := b, idle := 0 }
-  | .tick, m => kick { m with idle := m.idle + 1, quick := false }
+  | .tick, m => kick (giveUp { m with idle := m.idle + 1, asked := m.asked + 1, waited := m.waited + 1 })
   | .joined r, m =>
     -- a tab joins once: its id never changes
     if m.joined then (m, .none)
@@ -232,7 +264,7 @@ def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L
     -- keep waiting. A request that came back with nothing is issued again at once only if the
     -- timer has ticked since it was issued: then the server did hold it. One that was answered
     -- at once (a server with no room to hold it, an error) waits for the next tick.
-    if more || !m.quick then poll m else (m, .none)
+    if more || m.waited > 0 then poll m else (m, .none)
 
 /-- The `Program` of a shared app. Flags: `"poll"` selects plain polling; anything else, long
 poll. The flags also go to `initLocal`. The timer stops while the tab is paused or lost. -/

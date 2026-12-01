@@ -63,7 +63,8 @@ structure Limits where
   maxIds : Nat := 1000
   /-- Log entries in one epoch. -/
   maxLog : Nat := 10000
-  /-- How long a request is held at most, in milliseconds. Only the route uses it. -/
+  /-- How long a request is held at most, in milliseconds. Only the route uses it. Keep it well
+  below the time after which a tab gives a request up (`giveUpMs` of `LeanUI.Sync.App`, 30 s). -/
   waitMs : Nat := 5000
 
 /-- The state of a room: one life of one log, and who may write to it. -/

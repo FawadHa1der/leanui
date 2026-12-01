@@ -5,15 +5,16 @@ meta import LeanUI.Syntax
 /-!
 # Together: a sign-up sheet several visitors share
 
-A few shifts, each with a fixed number of seats. A visitor takes one seat, or leaves theirs. The
-sheet is shared by replay (`LeanUI.Sync`): a sequencer orders the messages, every tab replays the
-log and shows its own unconfirmed messages on top.
+A few shifts, each with a fixed number of seats. A visitor takes one seat, or leaves theirs, or
+clears the whole sheet. The sheet is shared by replay (`LeanUI.Sync`): a sequencer orders the
+messages, every tab replays the log and shows its own unconfirmed messages on top.
 
 A visitor is the id the sequencer gave their tab ("Visitor 3"); there is no name to type. The
-shared step is told who sent each message, so a message can take or leave a seat only for its own
+shared step is told who sent each message, so a take or a leave moves a seat only for its own
 sender. A visitor is a tab, not a person: someone who opens the page twice, or reloads it, is two
-visitors, and the seat of a tab that is gone stays taken until the sheet starts over (when the
-server restarts, or the room reaches one of its limits: `LeanUI.Sync.Room`).
+visitors, and nobody can leave the seat of a tab that is gone. That is what `clear` is for: any
+visitor may empty the sheet, for everybody. (The sheet also starts empty when the server
+restarts, or when the room reaches one of its limits: `LeanUI.Sync.Room`.)
 
 The shared logic is the pure function `Seats.step`. `examples/TogetherProofs.lean` proves that
 after every list of (sender, message) entries no shift has more people than seats and nobody
@@ -47,6 +48,8 @@ inductive Msg where
   | take (shift : Nat)
   /-- The sender leaves the seat they hold. -/
   | leave
+  /-- The sheet is emptied, whoever sends this. -/
+  | clear
 
 /-- The visitors in shift `k`, in the order they took their seats. -/
 def taken (k : Nat) (s : State) : List Nat := (s.seats.filter (·.1 == k)).map (·.2)
@@ -54,24 +57,27 @@ def taken (k : Nat) (s : State) : List Nat := (s.seats.filter (·.1 == k)).map (
 /-- Everyone who holds a seat. -/
 def holders (s : State) : List Nat := s.seats.map (·.2)
 
-/-- `who` takes a seat or leaves theirs. A take in a full shift, or by a visitor who already holds
-a seat, does nothing. -/
+/-- `who` takes a seat, leaves theirs, or clears the sheet. A take in a full shift, or by a
+visitor who already holds a seat, does nothing. -/
 def step (who : Nat) : Msg → State → State
   | .take k, s =>
     if (taken k s).length < cap k && !(holders s).contains who then { seats := s.seats ++ [(k, who)] } else s
   | .leave, s => { seats := s.seats.filter (·.2 != who) }
+  | .clear, _ => {}
 
 def machine : Sync.Machine State Msg := { init := {}, step }
 
-/-- A message in the log: `t <shift>` or `l`. -/
+/-- A message in the log: `t <shift>`, `l` or `c`. -/
 def enc : Msg → String
   | .take k => s!"t {k}"
   | .leave => "l"
+  | .clear => "c"
 
 def dec (s : String) : Option Msg :=
   match s.splitOn " " with
   | ["t", k] => k.toNat?.map .take
   | ["l"] => some .leave
+  | ["c"] => some .clear
   | _ => none
 
 def codec : Sync.Codec Msg := { enc, dec }
@@ -91,15 +97,17 @@ end Seats
 inductive Ui where
   | take (k : Nat)
   | leave
+  | clear
   /-- Nothing shared and nothing local: any input resumes a tab that has stopped asking. -/
   | resume
 
 abbrev Msg := Sync.Msg Ui
 
-/-- A take or a leave is a shared message; nothing stays local to the tab. -/
+/-- A take, a leave or a clear is a shared message; nothing stays local to the tab. -/
 def uiUpdate : Ui → Unit → Seats.State → Unit × List Seats.Msg
   | .take k, _, _ => ((), [.take k])
   | .leave, _, _ => ((), [.leave])
+  | .clear, _, _ => ((), [.clear])
   | .resume, _, _ => ((), [])
 
 def visitor (i : Nat) : String := s!"Visitor {i}"
@@ -113,8 +121,8 @@ def shiftRow (st : Sync.Status) (s : Seats.State) (k : Nat) (label : String) (ca
     <td id={s!"count-{k}"}>{who.length}/{cap}</td>
     <td id={s!"who-{k}"}>{", ".intercalate (who.map visitor)}</td>
     <td>
-      {if mine then <button id={s!"leave-{k}"} disabled={st.lost} onClick={.ui .leave}>Leave</button>
-       else <button id={s!"take-{k}"} disabled={who.length ≥ cap || seated || st.id.isNone || st.lost} onClick={.ui (.take k)}>Take a seat</button>}
+      {if mine then <button id={s!"leave-{k}"} disabled={st.lost || st.full} onClick={.ui .leave}>Leave</button>
+       else <button id={s!"take-{k}"} disabled={who.length ≥ cap || seated || st.id.isNone || st.lost || st.full} onClick={.ui (.take k)}>Take a seat</button>}
     </td>
   </tr>
 
@@ -131,9 +139,15 @@ def view (_ : Unit) (s : Seats.State) (st : Sync.Status) : Html Msg :=
       This tab stopped asking for changes after a while without input.{" "}
       <button id="resume" onClick={.ui .resume}>Resume</button>
     </p>
+    <p id="full" if={st.full && !st.lost}>
+      This tab holds {st.pending} changes the server has not confirmed yet, and takes no more until some are.
+    </p>
     <table class="shifts"><tbody>
       {...(Seats.shifts.zipIdx.map fun ((label, cap), k) => shiftRow st s k label cap).toArray}
     </tbody></table>
+    <p>
+      <button id="clear" disabled={st.id.isNone || st.lost || st.full} onClick={.ui .clear}>Clear the sheet</button>
+    </p>
     <p id="state">{s.render}</p>
     <p id="status">
       <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>

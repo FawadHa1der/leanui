@@ -21,9 +21,11 @@ The sheet's rule is `Ok`: no shift has more people than seats, and nobody holds 
 
 What the sender's id gives:
 
-* `step_other`: a message recorded under one visitor's id never gives another visitor a seat and
-  never takes one away from them. Whether the id recorded with a log entry is the tab that sent
-  it is the sequencer's business, outside these proofs.
+* `step_other`: a take or a leave recorded under one visitor's id never gives another visitor a
+  seat and never takes one away from them. Whether the id recorded with a log entry is the tab
+  that sent it is the sequencer's business, outside these proofs.
+* `step_clear`: a clear empties the sheet, whoever sent it. So any visitor can take every seat
+  away from everybody: that is the one message that reaches beyond its sender.
 
 What the rule does not say:
 
@@ -70,6 +72,7 @@ theorem step_ok (who : Nat) (m : Seats.Msg) (s : State) (h : Ok s) : Ok (step wh
     · exact h.1.sublist ((List.filter_sublist).map _)
     · simp only [taken, List.length_map]
       exact Nat.le_trans ((List.filter_sublist.filter _).length_le) (by simpa [taken] using h.2 j)
+  | clear => exact ⟨List.nodup_nil, fun _ => Nat.zero_le _⟩
 
 /-- **Any list of (sender, message) entries, from the empty sheet.** -/
 theorem run_ok (es : List (Nat × Seats.Msg)) : Ok (machine.run machine.init es) :=
@@ -94,9 +97,9 @@ theorem screen_ok (evs : List (Ev String)) (i : Nat) :
     Ok (((Sys.run wire (Sys.init wire) evs).clients i).view wire) :=
   Sys.wire_screen_inv machine codec Ok run_ok evs i
 
-/-- **A message moves only its sender's seat.** Whatever `who` sends, any other visitor `v` holds
-exactly the seats they held before. -/
-theorem step_other (who : Nat) (m : Seats.Msg) (s : State) (k v : Nat) (hv : v ≠ who) :
+/-- **A take or a leave moves only its sender's seat.** Whatever `who` sends, except `clear`, any
+other visitor `v` holds exactly the seats they held before. -/
+theorem step_other (who : Nat) (m : Seats.Msg) (s : State) (k v : Nat) (hv : v ≠ who) (hm : m ≠ .clear) :
     (k, v) ∈ (step who m s).seats ↔ (k, v) ∈ s.seats := by
   cases m with
   | take j =>
@@ -105,6 +108,10 @@ theorem step_other (who : Nat) (m : Seats.Msg) (s : State) (k v : Nat) (hv : v �
     · simp [hv]
     · rfl
   | leave => simp [step, hv]
+  | clear => exact absurd rfl hm
+
+/-- **A clear empties the sheet**, whoever sends it and whoever holds a seat. -/
+theorem step_clear (who : Nat) (s : State) : (step who .clear s).seats = [] := rfl
 
 /-- The limit of the rule: taking a seat in a full shift does nothing, on every screen alike. So
 "you clicked Take" does not mean "you have the seat". -/
@@ -134,6 +141,8 @@ theorem take_seated_noop (who k : Nat) (s : State) (h : who ∈ holders s) :
 #guard_msgs in #print axioms screen_ok
 /-- info: 'Together.Proofs.step_other' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms step_other
+/-- info: 'Together.Proofs.step_clear' depends on axioms: [propext] -/
+#guard_msgs in #print axioms step_clear
 /-- info: 'Together.Proofs.take_full_noop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms take_full_noop
 /-- info: 'Together.Proofs.take_seated_noop' depends on axioms: [propext, Quot.sound] -/
