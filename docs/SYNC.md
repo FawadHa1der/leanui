@@ -320,7 +320,11 @@ clicked every two seconds, for 60 s, that tab sent 120 requests and each of the 
 replies that brought the tab a click. Every one of those last requests found nothing new. With a
 click every second, the clicking tab sent 90 requests in 30 s and the others 59 each; with ten
 clicks a second, 630 and 60 (two rounds each, the same counts). So a tab that only listens asked
-at most twice a second, and a click cost its own tab two requests.
+at most twice a second, and a click cost its own tab two requests. That holds while entries
+arrive more slowly than a tab's round trips. When they arrive faster, a listening tab asks back
+to back, as a tab that is behind does: while a script appended about 420 entries a second, one
+per request, each of three listening tabs sent 18 to 70 requests a second (four runs of 12 s, on
+a machine that other work was using).
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
