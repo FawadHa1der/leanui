@@ -20,7 +20,8 @@ and what is not.
 
 What this version is: a library, a sample app and their proofs and tests. The log lives in the
 memory of the server process and is gone when the process ends. There is no login: a visitor is a
-tab, and a reload is a new visitor. No page of the site uses it yet.
+tab, and a reload is a new visitor. Tabs poll: a change shows in the other tabs up to a second
+later. No page of the site uses it yet.
 
 | Module | What it is | Its theorems |
 |---|---|---|
@@ -120,8 +121,10 @@ def program : Program (Sync.Model Seats.State Unit) Msg := app.program
 ```
 
 `update : ι → L → σ → L × List μ` sees the shared state the tab shows now. `view : L → σ → Status →
-Html (Sync.Msg ι)` wraps its handlers in `.ui`. `program` is built and served like any other
-LeanUI app.
+Html (Sync.Msg ι)` wraps its handlers in `.ui`. `initLocal` is handed the page's flags: what the
+page's script passes to `LeanUI.start({ flags: ... })` (the page `tools/build-app.sh` writes
+passes none), or `Site.flags` for a page the server renders. `program` is built and served like
+any other LeanUI app.
 
 `Sync.Msg.online` is **the offline switch**: a control a view may offer (Together has a
 checkbox). It is not the browser's connection state. While it is off, the tab sends nothing and
@@ -152,12 +155,9 @@ let room ← SyncRoom.new                          -- or SyncRoom.new { maxLog :
 serve {} (Route.under "/together" (Route.first [room.route, Static.route { root := "dist/together" }]))
 ```
 
-The tab asks `join`, `sync` and `wait` relative to its page, so the page must be served at a URL
-that ends in `/` (`Static.route` redirects `/together` there). A room knows nothing about the
-app: it orders strings. The page's flags choose the transport: `"poll"` is plain polling,
-anything else is long poll (section 4). A page sets its flags where it starts the app:
-`LeanUI.start({ flags: "poll" })` in its script (the page `tools/build-app.sh` writes passes
-none), or `Site.flags` for a page the server renders.
+The tab asks `join` and `sync` relative to its page, so the page must be served at a URL that
+ends in `/` (`Static.route` redirects `/together` there). A room knows nothing about the app: it
+orders strings.
 
 **A rule.** Prove it for the step, get it for every list of entries with `Machine.run_inv`, and
 for the shared state the real program hands to its view with `Shared.shown_inv`:
@@ -187,8 +187,7 @@ The helpers are part of the test executable's own module: a test of another app 
 
 **What a shared app cannot do in this version.** `Shared.update` returns no command and the
 wrapper owns the subscriptions, so a shared app cannot focus a field, use storage or run a timer
-of its own. `update` gets neither the tab's id nor the status; only the view does. The flags
-string is compared whole with `"poll"`, and the same string goes to `initLocal`. `Sync.Msg`
+of its own. `update` gets neither the tab's id nor the status; only the view does. `Sync.Msg`
 clashes with an app's own `Msg` when both namespaces are open.
 
 ## 2. The round trips
@@ -202,7 +201,6 @@ an escaped message. Escaping writes a backslash as `\\`, a line break as `\n` an
 |---|---|---|
 | `POST join` | empty | one row: `<id> <secret> <epoch>` |
 | `POST sync` | `<epoch> <id> <secret> <start> <firstSeq>`, then one row per pending message it carries | `<epoch> <start>`, then one row `<sender> <message>` per log entry from index `start` |
-| `POST wait` | the same as `sync` | the same as `sync`; the server may hold the request while it has nothing to return |
 
 One request does both directions: "my pending messages; the log from where I am". `start` is the
 number of log entries the tab has. The message in row `k` is the tab's own message number
@@ -232,11 +230,11 @@ for that character.
 ## 3. The room
 
 `LeanUI.Sync.Room` is a state and one pure function per kind of request, each from a state to the
-new state and an answer: `Room.join`, `Room.sync` (a gate, `Room.admit`, then the sequencer's
-work, `Room.accept`) and `Room.resume` (a held request is answered). `Room.step` applies one of
-the three. `LeanUI.Server.Sync` applies `Room.step` to the state in one atomic step
-(`IO.Ref.modifyGet`: that is the single writer) and writes the answer with the status and the
-body the room gives it (`Answer.status`, `Answer.body`).
+new state and an answer: `Room.join`, and `Room.sync` (a gate, `Room.admit`, then the sequencer's
+work, `Room.accept`). `Room.step` applies one of the two. `LeanUI.Server.Sync` applies
+`Room.step` to the state in one atomic step (`IO.Ref.modifyGet`: that is the single writer) and
+writes the answer with the status and the body the room gives it (`Answer.status`,
+`Answer.body`). Every request is answered at once, with what the room holds when it arrives.
 
 **Identity.** `join` gives a tab the next id of the epoch and a secret of 128 bits from the
 operating system's random source (`IO.getRandomBytes`). Every later request carries both, the
@@ -246,8 +244,8 @@ serve a room over HTTPS.
 
 **Epochs.** One life of the log is an epoch. A new room draws its first epoch at random (64
 bits), so tabs of an earlier server process are refused; each time the room starts over the epoch
-goes up by one. Every `sync` and `wait` request carries its epoch, and a request for another epoch
-is refused with `409`.
+goes up by one. Every `sync` request carries its epoch, and a request for another epoch is refused
+with `409`.
 
 **Limits** (`Sync.Limits`, the argument of `SyncRoom.new`). Each one is explicit, and what
 happens at each is crude.
@@ -257,31 +255,30 @@ happens at each is crude.
 | `maxBytes`: bytes of a request body | 2,400 | refused with `413`; nothing changes |
 | `maxMsgs`: messages in a request | 200 | refused with `413`; nothing changes |
 | `maxMsgBytes`: bytes of a request's messages together (as UTF-8, before escaping) | 1,000 | refused with `413`; nothing changes. So no log entry is longer than this |
-| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start`. A long-poll tab asks again at once; a polling tab with nothing to send, at its next tick (300 ms) |
-| `maxWaiting`: requests held at once | 64 | one more `wait` is answered at once with what there is; that tab issues it again at its next tick (every 2 s): polling |
+| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start`; the tab gets the next ones with its next request: at its next tick, or at once while it has messages pending |
 | `maxIds`: ids given out in an epoch | 1,000 | the next `join` starts the room over, and is its first id |
 | `maxLog`: log entries in an epoch | 10,000 | a request that would make the log longer appends nothing, starts the room over and gets `409` |
-| `waitMs`: how long a request is held | 5,000 ms | answered with what there is, usually nothing |
 
 The products are what a server and a tab have to carry. A log holds up to `maxLog × maxMsgBytes`
 bytes of messages (10 MB with the defaults), which every tab that opens downloads and replays;
 a reply holds up to `maxReply × maxMsgBytes` (0.5 MB), which escaping at most doubles on the
-wire. In Chromium on localhost a new tab needed six to seven times as long to catch up on a full
-log of the longest entries as on a full log of short ones (2.5 s against 0.4 s; CI machine, to be
-re-measured on the reference Mac). The defaults of `maxMsgs` and `maxMsgBytes` are what a tab
-sends at most (`Proto.request_fits`), and the default of `maxBytes` leaves room for the largest
-body such a request can have (about 2,300 bytes; tested, not proved).
+wire. A tab that opens reads the log at one reply per tick, 500 entries a second, and shows an
+older sheet until it has all of it. In Chromium on localhost a new tab had a full log of 10,000
+entries after 19.1 to 19.2 s, with entries of 3 bytes and of 1,000 bytes alike (two interleaved
+rounds of each; CI machine, to be re-measured on the reference Mac). The defaults of `maxMsgs`
+and `maxMsgBytes` are what a tab sends at most (`Proto.request_fits`), and the default of
+`maxBytes` leaves room for the largest body such a request can have (about 2,300 bytes; tested,
+not proved).
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
-reaches a log. Requests the old room held are answered `409` at once.
+reaches a log.
 
 What follows from that, and is not prevented: anyone can join; anyone can make the room start
 over, by joining 1,000 times or, with far fewer requests, by filling the log (fifty requests of
-200 messages each fill it, and the next message starts the room over); anyone who has joined can
-keep 64 requests held, which turns long poll into polling for everybody else. Every `join` that
-reaches the room uses up an id, also when its reply is lost, and every page load is a `join`: in
-ordinary use too, the load after the thousandth of an epoch starts the sheet over for everybody.
+200 messages each fill it, and the next message starts the room over). Every `join` that reaches
+the room uses up an id, also when its reply is lost, and every page load is a `join`: in ordinary
+use too, the load after the thousandth of an epoch starts the sheet over for everybody.
 The HTTP adapter reads a request body of up to `Config.maxBody` (1 MiB by default) before the
 room sees its size, and the room reads a body of up to `maxBytes` inside its atomic step before
 it can refuse it (a number in it may have as many digits as the body has bytes). The limits of a
@@ -292,50 +289,54 @@ body of up to about 2,300 bytes), or the tab's own requests are refused.
 
 `Shared.program` owns the `Client`, the requests and one timer.
 
-**Transports.** With long poll, the default, the tab keeps one `wait` request open, which the
-server answers when the log grows or after `waitMs`, and sends its own messages with a `sync`
-request as soon as there are any. With the flags `"poll"` it sends one `sync` request at every
-tick of its timer (300 ms), and one at once when its user sends a shared message. Replies may
-overlap and arrive in any order: the tab uses only the entries past what it has, and ignores a
-reply that would leave a gap.
+**The tab polls.** Once it has joined, a tab sends one `sync` request at every tick of its timer
+(`pollMs`: one second), and one at once when its user sends a shared message. It waits for one
+request at a time: what its user does while a request is in flight goes with the next one. A
+reply may be late or stale: the tab uses only the entries past what it has, and ignores a reply
+that would leave a gap.
 
-**Long poll needs a connection per tab.** A browser opens about six connections to one host over
-HTTP/1.1, which is what the native server speaks, and all tabs of one browser profile share them.
-A long-poll tab keeps one of them busy almost all the time: a waiting request that was held is
-issued again the moment it is answered. So on such a server:
+So a change shows in another tab at that tab's next tick, up to a second later. Measured in
+Chromium against the native server on localhost, with all tabs in one browser context (one
+profile) and 90 clicks at random moments for each number of tabs, in three interleaved rounds (CI
+machine, to be re-measured on the reference Mac): with three tabs, the slower of the other two
+showed a click after 0.2 to 1.0 s (median 0.6 s); with nine tabs, the slowest of the other eight
+after 0.8 to 1.0 s (median 0.96 s) and the quickest after 8 ms to 0.36 s (median 0.09 s). One
+click of the 180 is not in these ranges: it showed in the first other tab after 1.1 s and in the
+last after 1.8 s. A click that falls while its tab's own request is in flight is not sent at
+once but with that tab's next request; the measurement does not record whether that was the
+case. Nine tabs of one profile, opened one after another, each loaded in 22 to 45 ms and had
+joined after 111 to 170 ms.
 
-* with six long-poll tabs of one profile, a tab's own `sync` request waits in the browser until a
-  waiting request ends, and a click shows in the other tabs only after up to `waitMs`;
-* a seventh tab took about `waitMs` to load, and clicks took as long as with six (in one earlier
-  run, one click in 24 took twice as long);
-* an eighth tab did not load within two minutes while the other seven stayed open.
+**What polling costs a server.** One request a second from every tab that is not paused, whether
+anything changed or not (measured: 10 requests in 10 s from each of nine idle tabs, three times).
+With fifty clients that each asked once a second over a kept-alive connection, the native server
+spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
+fifty, about a third of a percent per tab (20 s per round, three interleaved rounds; CI machine,
+to be re-measured on the reference Mac). With 200 such clients it spent 3.2 to 3.5 ms a request,
+63 to 71 % of a core; when every request opened a new connection, 5.2 to 5.6 ms. This is what the
+server spends to answer any request: a `GET` of a line of text or of a static file took 2.7 to
+2.9 ms, and the room's own step on such a request about 0.007 ms. For a small server, at these
+figures: a quarter of a core, which is what the site's container has (`docs/DEPLOY.md`), is used
+up by about seventy tabs that are asking. How a vCPU of that container compares with a core of
+this machine was not measured. What keeps the number down is the idle stop below: a tab that is
+left open stops asking.
 
-Polling does not have this limit, and neither should a server that speaks HTTP/2 to the browser,
-as a proxy in front of the native server may (not measured). For local use with more than five
-tabs of one browser, use the flags `"poll"`.
-
-Measured in Chromium against the native server on localhost, with the defaults and all tabs in
-one browser context (CI machine, to be re-measured on the reference Mac). From a click in one tab
-to its showing in another: five long-poll tabs, 30 to 105 ms; six, 4.6 to 4.7 s for every click,
-which is `waitMs` less the time since the requests were issued; seven, the same; seven polling
-tabs, 260 to 310 ms. Loading tabs one after another: the first six long-poll tabs, 24 to 44 ms
-each; the seventh, 4.2 to 4.5 s; the eighth had not loaded after one to two minutes, in three
-runs of three; nine polling tabs, 26 to 39 ms each.
-
-**No request in a loop.** A request follows a `sync` or `wait` reply at once only if the reply
-carried log entries, or if it was the `wait` request and the timer has ticked since it was
-issued. Otherwise the next request waits for a tick of the timer (2 s with long poll) or for the
-user: a shared message is sent at once, and the offline switch and the input that resumes a
-paused tab start what should be in flight. A message of the app's UI that stays in the tab (a
-keystroke in a draft field, say) starts no request. So a server that answers at once with
+**No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
+After that, a request follows a reply at once only if the reply carried log entries and the tab
+still has messages pending (the rest of a long queue, or what its user did meanwhile). Otherwise
+the next request waits for a tick of the timer or for the user: a shared message is sent at once,
+and so is a request when the user turns the offline switch on or resumes a paused tab (while a
+request is in flight, they wait for the next one). A message of the app's UI that stays in the
+tab (a keystroke in a draft field, say) starts no request. So a server that answers at once with
 nothing, or with an error, is asked again at the pace of the timer, and once more for each of
 those inputs.
 
-**A request with no answer is given up** after 30 s (`giveUpMs`): the tab counts a failed
-request and asks again, so a connection that hangs cannot stall it for good. An answer that still
-arrives is taken like any other reply. `waitMs` must stay well below 30 s. The tab cannot abort
-the request it gives up (there is no command for that), so the browser keeps its connection
-until the browser itself ends it.
+**A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
+request and asks again. The tab waits for one request at a time, so without this a connection
+that hangs would stall it for good. An answer that still arrives is taken like any other reply,
+and it ends the wait for the request that is current by then. The tab cannot abort the request
+it gives up (there is no command for that), so the browser keeps its connection until the browser
+itself ends it.
 
 **An idle tab stops asking.** After three minutes without input from its user (`idleMs`) the tab
 issues no request and stops its timer (`Status.paused`). The next input resumes it: any message
@@ -347,6 +348,17 @@ messages than a UI message sends, the first ones are queued.
 
 All these times are counted in ticks of the tab's timer. A browser that slows the timers of a
 background tab stretches them.
+
+### Left out: long poll
+
+A second transport was built, measured and left out: long poll, a waiting request that the
+server held until the log grew, with which a click showed in another tab after 30 to 105 ms. It
+keeps one connection busy per tab, and over HTTP/1.1, which the native server speaks, a browser
+opens about six connections to a host for all tabs of a profile. Measured in Chromium on
+localhost (CI machine, at the commit named below): with six such tabs of one profile every click
+took about 4.7 s to show in another tab, and with seven, one click of 24 took 9.6 s; an eighth
+tab did not load at all within two minutes, in three runs of three. The code last existed at
+commit `d3034869517376d1bb95a82411e7add4216cea59`.
 
 ## 5. What is proved, tested and trusted
 
@@ -361,8 +373,7 @@ statement in words; the tables below are summaries.
 
 These are about `Shared.program`, the `Program` a browser runs, and about **every list of its
 messages**: UI events, timer ticks, the offline switch, and responses of any status and any body
-to `join`, `sync` and `wait`. They assume nothing about the server, the network, other tabs or
-identity.
+to `join` and `sync`. They assume nothing about the server, the network, other tabs or identity.
 
 | Theorem | Statement |
 |---|---|
@@ -417,11 +428,11 @@ are folds of `Room.step`, the function the route applies.
 | Theorem | Statement |
 |---|---|
 | `Room.sync_refuses` (with `Room.admit_ok_iff`, `Room.sync_error`) | A body that is not a request, or is one for another epoch, or one without the secret of its id, leaves the state exactly as it was, and is answered with a refusal. |
-| `Room.accept_eq_model`, `Room.resume_eq_model` | An admitted request does what the model sequencer does, in a room that satisfies its invariant (`Room.Inv`) and for a request that leaves the log within `maxLog`: the log afterwards is the model's `submit` folded over the request's ops, and the answer is the model's slice from the request's `start`. (Or the request is held: only if it may wait, the slice is empty and fewer than `maxWaiting` are held.) A held request is answered with the model's slice. |
+| `Room.accept_eq_model` | An admitted request does what the model sequencer does, in a room that satisfies its invariant (`Room.Inv`) and for a request that leaves the log within `maxLog`: the log afterwards is the model's `submit` folded over the request's ops, and the answer is the model's slice from the request's `start`, of at most `maxReply` entries. |
 | `Room.join_fresh` | Within the limit, `join` gives the next id (one more than the number of ids given out), with the given secret, and changes nothing else. |
 | `Room.step_spares`, `Room.run_spares` | For as long as the epoch lasts, a request that does not carry the secret of id `j` under id `j` leaves the log entries under id `j`, and `j`'s secret, as they are, and so does every list of such requests. (Such a request can still start the room over, which drops every entry: a `join` at `maxIds`, or another tab's request at `maxLog`.) |
-| `Room.admit_tooLarge`, `Room.entries_le`, `Room.sync_not_hold`, `Room.join_full`, `Room.accept_log_full` | The answers and the states at the limits: a body over `maxBytes`, or with more than `maxMsgs` messages or `maxMsgBytes` bytes of them, is answered "too large" (and, by `Room.sync_error`, changes nothing); no answer carries more than `maxReply` entries; with `maxWaiting` requests held, no further request is held; at `maxIds` a `join`, and at `maxLog` a request that would add entries, starts the room over. Not in these theorems: the status codes in the table of section 3 (the route's), what a tab does next (the wrapper's), and `waitMs` (the route's alone). Those are tested. |
-| `Room.inv_run`, `Room.epoch_le_run` | From a new room whose limits allow at least one id, after every list of requests with any bodies, the invariant holds: the room is within `maxLog`, `maxIds` and `maxWaiting`, its table of sequence numbers is right, its log holds nothing under an id that has not been given out, and no entry is longer than `maxMsgBytes`. And the epoch never goes down. |
+| `Room.admit_tooLarge`, `Room.entries_le`, `Room.join_full`, `Room.accept_log_full` | The answers and the states at the limits: a body over `maxBytes`, or with more than `maxMsgs` messages or `maxMsgBytes` bytes of them, is answered "too large" (and, by `Room.sync_error`, changes nothing); no answer carries more than `maxReply` entries; at `maxIds` a `join`, and at `maxLog` a request that would add entries, starts the room over. Not in these theorems: the status codes in the table of section 3 (the route's) and what a tab does next (the wrapper's). Those are tested. |
+| `Room.inv_run`, `Room.epoch_le_run` | From a new room whose limits allow at least one id, after every list of requests with any bodies, the invariant holds: the room is within `maxLog` and `maxIds`, its table of sequence numbers is right, its log holds nothing under an id that has not been given out, and no entry is longer than `maxMsgBytes`. And the epoch never goes down. |
 
 `LeanUI.Proofs.SyncProto`, for every text:
 
@@ -464,10 +475,10 @@ About Together's step alone: `step_other` (a take or a leave moves only its send
 * the program fed arbitrary responses; the program under the real runtime in the DOM model (one
   short run); both sequencers side by side.
 
-`leanui-server-tests` (in CI) calls the route with real waiting: the statuses and the
-`no-store` header, a `sync` that is answered at once with nothing, a held request that is
-woken, one that times out, one beyond the cap, one held by a room that starts over, eight
-readers and a writer at once, and a join and a sync over `Std.Http`'s in-memory transport.
+`leanui-server-tests` (in CI) calls the route: the statuses and the `no-store` header, the
+requests the route does not answer, eight tabs that write at once from eight tasks (every
+message is in the log once, in its tab's order), and a join and a sync over `Std.Http`'s
+in-memory transport.
 
 Not tested here: what Together's view renders (which controls it disables, what it says when the
 log is lost). Its view is a placeholder for the page, whose browser test will look at it.
@@ -491,15 +502,14 @@ No browser test comes with the library: those come with the page.
   way. Whoever has a tab's secret can write as that tab.
 * **The glue between the proved functions and HTTP**: `LeanUI.Server.Sync`, `LeanUI.Server.Run`
   and `Std.Http`, the browser's `fetch`, `runtime/leanui.js` and `LeanUI.App`.
-* **The server process under many or slow connections.** The room bounds what it keeps, and a
-  held request waits on a promise. What the process does with its connections is
-  `Std.Http`'s and the runtime's, the same for every route, and none of a room's limits covers
-  it: `LeanUI.Server.Run` keeps `Std.Http`'s limit of 1,024 connections, and a client that asks
-  for a response and does not read it keeps its connection. In a test on localhost, 1,100
-  clients that asked for the app's 1.3 MB file and did not read it kept the server from
-  answering anyone else for as long as they stayed, and its memory grew to about 880 MB; with
-  500 such clients it kept answering. Nothing was measured behind a proxy. Since the log lives
-  in this process, whatever stops the process ends the log.
+* **The server process under many or slow connections.** The room bounds what it keeps. What
+  the process does with its connections is `Std.Http`'s and the runtime's, the same for every
+  route, and none of a room's limits covers it: `LeanUI.Server.Run` keeps `Std.Http`'s limit of
+  1,024 connections, and a client that asks for a response and does not read it keeps its
+  connection. In a test on localhost, 1,100 clients that asked for the app's 1.3 MB file and did
+  not read it kept the server from answering anyone else for as long as they stayed, and its
+  memory grew to about 880 MB; with 500 such clients it kept answering. Nothing was measured
+  behind a proxy. Since the log lives in this process, whatever stops the process ends the log.
 * **The text format on bodies no encoder wrote.** The decoders are total and refuse what they
   cannot read whole; nothing more is specified.
 * **That every build computes the same step.** Tabs replay the log with the wasm64 build; the
