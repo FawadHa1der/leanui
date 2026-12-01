@@ -448,7 +448,7 @@ def drive {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : R
   let mut urls := #[]
   for _ in [0:2000] do
     let some r := queue[urls.size]? | return (room, m, urls)
-    let (room', a) := if r.url == "join" then room.join lim (7000 + room.secrets.size) else room.sync lim r.body false
+    let (room', a) := room.step lim (if r.url == "join" then .join (7000 + room.secrets.size) else .sync r.body false)
     let (m', cmd) := app.program.update (r.k ((respond a).getD (failure 500))) m
     room := room'
     m := m'
@@ -475,7 +475,7 @@ abbrev Tab := Sync.Model Seats.State Unit
 
 instance : Inhabited Tab := ⟨(Together.program.init "").1⟩
 
-/-- The sequencer's side, as the route does it: the room's pure functions, and the requests that
+/-- The sequencer's side, as the route does it: `Room.step` on the room, and the requests that
 are held. -/
 structure Srv where
   lim : Limits
@@ -491,11 +491,11 @@ structure Srv where
 /-- One request. `none`: it is held. `secret`: what a join would hand out. -/
 def Srv.answer (sv : Srv) (r : Req Ui) (secret : Nat) : Srv × Option Response :=
   if r.url == "join" then
-    let (room, a) := sv.room.join sv.lim secret
+    let (room, a) := sv.room.step sv.lim (.join secret)
     ({ sv with room }, respond a)
   else
     let wait := r.url == "wait"
-    let (room, a) := sv.room.sync sv.lim r.body wait
+    let (room, a) := sv.room.step sv.lim (.sync r.body wait)
     let grew := if room.epoch == sv.room.epoch then room.seq.log.size - sv.room.seq.log.size else 0
     let carried := match a with
       | .entries _ | .hold .. => ((Proto.decodeRequest r.body).map (·.msgs.length)).getD 0
@@ -512,7 +512,7 @@ def Srv.answer (sv : Srv) (r : Req Ui) (secret : Nat) : Srv × Option Response :
 /-- The held request `j` is answered. -/
 def Srv.release (sv : Srv) (j : Nat) : Srv × Req Ui × Response :=
   let (r, epoch, start) := sv.held[j]!
-  let (room, a) := sv.room.resume sv.lim epoch start
+  let (room, a) := sv.room.step sv.lim (.resume epoch start)
   ({ sv with room, held := sv.held.eraseIdxIfInBounds j }, r, (respond a).getD (failure 500))
 
 structure World where

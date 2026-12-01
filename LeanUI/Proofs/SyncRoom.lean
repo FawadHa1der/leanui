@@ -56,8 +56,8 @@ between them behave like the events of that model.
   more than `maxMsgBytes` bytes of messages, is refused, so by `Room.sync_error` it changes
   nothing.
 * `Room.entries_le`: no answer carries more than `maxReply` entries.
-* `Room.sync_not_hold`: with `maxWaiting` requests held, no request is held: it is answered at
-  once.
+* `Room.sync_not_hold`: with `maxWaiting` requests held, no further request is held: it is
+  answered at once.
 * `Room.join_full`: with `maxIds` ids given out, `join` starts the room over: the next epoch, an
   empty log, and the joining tab as its first id.
 * `Room.accept_log_full`: a request whose ops would make the log longer than `maxLog` starts the
