@@ -176,7 +176,7 @@ async function open(label, { hold, clock } = {}) {
   if (clock) await page.clock.install();
   if (hold) await page.route("**/together/join", async (route) => { await hold; await route.continue(); });
   await page.goto(BASE);
-  // the page sets it to its clock's time, which is 0 where the clock is Playwright's and has not moved
+  // the page sets it to its clock's time when the app has started: any value will do
   await until("the app to start", () => page.evaluate(() => window.__ready !== undefined));
   await page.evaluate(RECORD);
   if (!hold) { await joined(page); tab.id = Number((await page.textContent("#me")).match(/\d+/)[0]); }
@@ -467,8 +467,9 @@ try {
   check("and back online, all 500 are confirmed", (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === 500);
 
   // ---- three minutes without input: the tab stops asking and says so; "Resume" makes it ask again.
-  // The page's clock is run forward, which takes about a second; the two looks are half a minute
-  // before the three minutes and ten seconds after them, in case the clock also runs on by itself ----
+  // The page's clock is run forward, which takes about a second. That clock also runs on by itself
+  // (seen in Chromium), so the two looks are half a minute before the three minutes and ten seconds
+  // after them ----
   const F = await open("F", { clock: true });
   await F.page.clock.runFor(150000);
   const awake = await see(F, "150 s without input");
