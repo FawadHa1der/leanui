@@ -103,9 +103,10 @@ clear. With it the page can say that a request left its visitor without the seat
 
 What the view decides is in three pure functions, `canSend`, `row` and `missed`, and the view
 reads the sheet through `row` and `missed` only (`view_reads` in `examples/TogetherProofs.lean`).
-That module has theorems about their values for the sheet the program shows after every list of
-its messages. That the DOM a browser builds holds those values is not proved:
-`tests/browser/together.mjs` checks it. -/
+One more decision is made from them in the view itself: "Clear the sheet" is enabled while the
+tab can send and one of its rows holds a visitor. That module has theorems about the values of
+`row` and `missed` for the sheet the program shows after every list of its messages. That the
+DOM a browser builds holds those values is not proved: `tests/browser/together.mjs` checks it. -/
 
 inductive Ui where
   | take (k : Nat)
@@ -194,9 +195,9 @@ control, and a second click at the same place meets the same control. By then a 
 a clear has disabled its own button ("Clear the sheet" is off while the sheet the tab shows is
 empty), so a double click, or a key that is held down, writes one message; and "Resume" is gone.
 This rests on the order here and on the stylesheet of `examples/together.html`; nothing proves
-it. `tests/browser/together.mjs` double-clicks a take, a leave and the switch with the pointer,
-at one window size. Every child has a key, so that each stays the element it is when a sentence
-comes or goes. -/
+it. `tests/browser/together.mjs` double-clicks a take, a leave, a clear and the switch with the
+pointer, at one window size. Every child has a key, so that each stays the element it is when a
+sentence comes or goes. -/
 def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
   <section class="sheet">
