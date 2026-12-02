@@ -11,8 +11,8 @@
 // clicks require, word for word. It reads the DOM: of what a browser paints it asks only that each
 // tab's sheet is visible. Most clicks are made in the page, in one step with the look after them,
 // so what a click changes is seen before any reply can arrive. Each kind of control is also clicked
-// with the pointer (`point`), and a take, a leave and the switch twice in a row: the second click
-// of a double click must not do something else. That is at one window size, 1280 by 1400.
+// with the pointer (`point`), and a take, a leave, a clear and the switch twice in a row: the second
+// click of a double click must not do something else. That is at one window size, 1280 by 1400.
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
@@ -252,7 +252,8 @@ function wrong(tab, v) {
       { id: `leave-${k}`, text: "Leave", off: !(canSend && who.includes(tab.id)) }];
     if (!same(row.buttons, want)) out.push(`shift ${k}: its buttons are ${JSON.stringify(row.buttons)}, not ${JSON.stringify(want)}`);
   });
-  if (!same(v.clear, { text: "Clear the sheet", off: !canSend })) out.push(`its clear button is ${JSON.stringify(v.clear)}`);
+  // "Clear the sheet": on only in a tab that can send and shows a seat that is taken
+  if (!same(v.clear, { text: "Clear the sheet", off: !(canSend && all.length > 0) })) out.push(`its clear button is ${JSON.stringify(v.clear)}`);
   // the sentences: the rule and the last line always; the switch unless the log is lost; offline
   // exactly while the switch is off; that it has stopped asking only while the switch is on (when,
   // the scripted case says); that its queue is full exactly when it is
@@ -308,8 +309,8 @@ async function click(tab, selector, pick = 0) {
 
 // Click a control with the pointer, once or twice in a row at the same place, and look at the tab.
 // Playwright scrolls the control into view and waits until it is visible, enabled and what the
-// pointer hits. The second click of a double click must do nothing (a take or a leave has
-// disabled its button) or undo the first (the switch): the test notes one click.
+// pointer hits. The second click of a double click must do nothing (a take, a leave or a clear
+// has disabled its button) or undo the first (the switch): the test notes one click.
 async function point(tab, id, twice = false) {
   await tab.page[twice ? "dblclick" : "click"](`#${id}`);
   if (id !== "online" && id !== "resume") note(tab, id);
@@ -429,9 +430,10 @@ try {
   sheet = await checkpoint("the one without the seat took another", tabs);
   check("and is no longer told so", (await see(loser, "took another seat")).missed === null && sheet[3][0] === loser.id, sheet);
 
-  // ---- a clear, with the pointer, empties every tab's sheet; the two who had asked for their seats are told ----
-  await point(B, "clear");
-  sheet = await checkpoint("B cleared the sheet", tabs);
+  // ---- a clear empties every tab's sheet, and the two who had asked for their seats are told. B
+  // double-clicks "Clear the sheet" with the pointer: the log has one clear of it ----
+  await point(B, "clear", true);
+  sheet = await checkpoint("B cleared the sheet, with a double click", tabs);
   const cleared = [await see(winner, "after the clear"), await see(loser, "after the clear"), await see(B, "after its clear")];
   check("a clear empties every tab's sheet", sheet.flat().length === 0 && cleared.every((v) => v.sheet.flat().length === 0), sheet);
   check("the tabs whose last click asked for a seat say that they do not hold it; the tab that cleared says nothing",
@@ -483,10 +485,10 @@ try {
       count.checkpoints++; count.seatsAtCheckpoints += sheet.flat().length;
     }
   }
-  // which clicks fall while a switch is off, and which are clears, follows from the seed; how often a
-  // tab was told that it had missed a seat, and what the checkpoints saw, also from the timing
-  check("of the random clicks, some fell while their tab was switched offline, and some were clears",
-    count.clicks > CLICKS / 2 && count.whileOffline > 0 && count.clears > 0, count);
+  // which clicks fall while a switch is off follows from the seed. How many are clears (a tab can
+  // clear only a sheet that shows a seat), how often a tab was told that it had missed a seat, and
+  // what the checkpoints saw, also from the timing: those are reported, not required
+  check("of the random clicks, some fell while their tab was switched offline", count.clicks > CLICKS / 2 && count.whileOffline > 0, count);
   results.random = count;
 
   // ---- a fourth tab joins at the end, replays the whole log from the start, and shows the same

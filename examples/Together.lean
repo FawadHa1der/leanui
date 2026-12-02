@@ -190,11 +190,13 @@ def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
 size: "Clear the sheet" is above the table; the two buttons of a shift have places of their own
 beside its seats, and above them on a narrow screen (the page's stylesheet: fixed columns, cells
 aligned at the top); the switch is above the sentences that come and go. So a click moves no
-control, and a second click at the same place meets the same control: by then a take or a leave
-has disabled its button, and "Resume" is gone. This rests on the order here and on the
-stylesheet of `examples/together.html`; nothing proves it. `tests/browser/together.mjs`
-double-clicks a take, a leave and the switch with the pointer, at one window size. Every child
-has a key, so that each stays the element it is when a sentence comes or goes. -/
+control, and a second click at the same place meets the same control. By then a take, a leave or
+a clear has disabled its own button ("Clear the sheet" is off while the sheet the tab shows is
+empty), so a double click, or a key that is held down, writes one message; and "Resume" is gone.
+This rests on the order here and on the stylesheet of `examples/together.html`; nothing proves
+it. `tests/browser/together.mjs` double-clicks a take, a leave and the switch with the pointer,
+at one window size. Every child has a key, so that each stays the element it is when a sentence
+comes or goes. -/
 def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
   <section class="sheet">
@@ -205,7 +207,7 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
          | some i => s!"You are {visitor i}."}
     </p>
     <p key="clear" class="clear">
-      <button id="clear" disabled={!canSend st} onClick={.ui .clear}>Clear the sheet</button>{" "}
+      <button id="clear" disabled={!(canSend st && rows.any (!·.2.who.isEmpty))} onClick={.ui .clear}>Clear the sheet</button>{" "}
       for everybody. A visitor is a tab, so the seat of a tab that was closed stays taken until
       somebody clears the sheet.
     </p>

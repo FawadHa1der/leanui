@@ -543,8 +543,10 @@ can be.
 last two only (`view_reads`): `canSend` (the tab has joined, its log is not lost and its queue
 has room; otherwise the program drops what a button sends, so every button that sends a shared
 message is disabled), `row` (of one shift: who holds its seats, how many it has, whether this
-visitor holds one, whether "Take a seat" and "Leave" are enabled) and `missed`. That `canSend` is
-the program's own rule is tested, not proved.
+visitor holds one, whether "Take a seat" and "Leave" are enabled) and `missed`. "Clear the sheet"
+is enabled while the tab can send and one of its rows holds a visitor. So each of these buttons
+is disabled by its own click, and a double click or a key that is held down writes one message.
+That `canSend` is the program's own rule is tested, not proved.
 
 **Proved** about those values: seven theorems in `examples/TogetherProofs.lean`, under the same
 axiom check as section 5. `docs/PROOFS.md`, section 7, says what each states. What they cover is
