@@ -67,11 +67,11 @@ The randomized suites:
   one, the ones it gave up and the responses that came twice, and a request must follow a `sync`
   response at once exactly when that response brought the tab entries it did not have and either
   says that the log goes on or leaves the tab with messages to send. (The queues stay far below
-  `maxPending` here; the bound is the long-offline scenario's.) At
-  checkpoints: nothing a tab's user did is lost or doubled on its screen, and its screen is the
-  replay of the prefix it has with its pending messages on top; then, after a spell of fair
-  delivery in which the requests that hang stay hanging, every tab must be caught up and show the
-  replay of the log, with everything its user did in the log once and in order.
+  `maxPending` here; the bound is the long-offline scenario's.) At checkpoints: nothing a tab's
+  user did is lost or doubled on its screen, and its screen is the replay of the prefix it has
+  with its pending messages on top; then, after a spell of fair delivery in which the requests
+  that hang stay hanging, every tab must be caught up and show the replay of the log, with
+  everything its user did in the log once and in order.
 * **lies**: the real program fed arbitrary messages: clicks, ticks, and responses of any status
   with bodies no honest sequencer would send (entries nobody logged, wrong ids, wrong starts).
   Only the sheet's rule is checked (that is all `Together.Proofs.program_ok` promises), and that

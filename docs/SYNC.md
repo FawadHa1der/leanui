@@ -211,8 +211,8 @@ per request.
 
 The reply's first row ends with `more`: `1` if the room's log goes on beyond the last entry of
 the reply (the room cut the reply at `maxReply` entries), `0` if the reply reaches the end of the
-log. The room takes it from the log after it appended the request's own messages. It is what
-tells a tab whether to ask again at once (section 4).
+log. The room takes it from the log after it appended the request's own messages. It tells a
+tab that is behind whether to go on reading at once (section 4).
 
 ```
 POST /together/sync                      200
@@ -343,8 +343,8 @@ a second, one per request, each of three listening tabs sent 17 or 18 requests i
 runs). While it appended as fast as the server answered, about 490 to 640 entries a second, each
 sent 13 to 17 requests in 8 to 10 s (seven runs): its ticks, and one more after each reply that
 was cut at 500 entries (6 to 8 such replies per tab in the three runs that recorded them). A tab
-makes more requests than these only while it is behind by more than a reply, or has a queue
-longer than one request carries.
+makes more requests than these while it is behind by more than a reply, or has more to send
+than one request carried; the exact rule is "No request in a loop", below.
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
