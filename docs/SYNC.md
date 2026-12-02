@@ -279,7 +279,13 @@ request can have (about 2,300 bytes; tested, not proved).
 A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
 an older sheet until it has all of it: a reply that was cut at 500 entries says that the log
 goes on, and the tab asks again at once; after the reply that says the log ends it asks no more
-until its next tick. A full log of 10,000 entries is 20 such round trips.
+until its next tick. In Chromium on localhost a new tab had a full log of 10,000 entries 0.33 to
+0.40 s after its page began to load when the entries had 3 bytes, and after 2.2 to 2.3 s when
+they had 1,000 bytes (10 MB in all); it had joined after 0.16 to 0.23 s (three interleaved
+rounds of each; CI machine, on which other work was running; to be re-measured on the reference
+Mac). It made 20 `sync` requests in a row: recorded reply by reply in two more runs, 19 replies
+of 500 entries said that the log goes on, the twentieth that it ends, and the next request was
+the next tick's.
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -310,21 +316,35 @@ ignores a reply that would leave a gap.
 So a change shows in another tab at that tab's next tick, up to a second later. Measured in
 Chromium against the native server on localhost, with all tabs in one browser context (one
 profile) and 90 clicks at random moments for each number of tabs, in three interleaved rounds (CI
-machine, to be re-measured on the reference Mac): with three tabs, the slower of the other two
-showed a click after 0.18 to 1.01 s (medians 0.62 to 0.63 s); with nine tabs, the slowest of the
-other eight after 0.71 to 1.01 s (medians 0.93 to 0.96 s) and the quickest after 13 ms to 0.36 s
-(medians 0.07 to 0.09 s). None of these 180 clicks took longer than 1.01 s; of 30 more, between
-two tabs in separate contexts, one took 1.22 s. More than a second is possible: a click that
-falls while its tab's own request is in flight is not sent at once but with that tab's next
-request, and that one waits for the next tick when the reply in between brings nothing new.
-Whether that was the case for this click was not recorded. Nine tabs of one profile, opened one
-after another, each loaded in 23 to 42 ms and had joined after 113 to 163 ms.
+machine, on which other work was running; to be re-measured on the reference Mac): with three
+tabs, the slower of the other two showed a click after 0.18 to 1.01 s (medians 0.61 to 0.62 s);
+with nine tabs, the slowest of the other eight after 0.76 to 1.01 s (medians 0.94 to 0.96 s) and
+the quickest after a median of 0.07 to 0.11 s, but for one click of the 90, which took 1.11 s to
+show in the first of the other tabs and 1.91 s in the last. Of 30 more clicks, between two tabs
+in separate contexts, none took longer than 1.00 s (median 0.37 s). More than a second is
+possible: a click that falls while its tab's own request is in flight is not sent at once but
+with that tab's next request, and that one waits for the next tick when the reply in between
+brings nothing new. Whether that was the case for the one slow click was not recorded. Nine tabs
+of one profile, opened one after another, each loaded in 24 to 85 ms and had joined after 116 to
+238 ms.
 
 **What polling costs a server.** One request a second from every tab that is not paused, whether
-anything changed or not, and one for each shared message a user sends. A tab that only listens
-asks once a second however fast the log grows, unless more than a full reply of entries (500)
-arrived since its last request; a tab makes more requests than that only while it is behind by
-more than a reply, or has a queue longer than one request carries.
+anything changed or not, and one for each shared message a user sends. Measured with three tabs
+of one profile (CI machine, to be re-measured on the reference Mac; the counts were the same in
+every round): while nobody clicked, each tab sent 30 requests in 30 s (three rounds). While the
+user of one tab clicked every two seconds, for 60 s, that tab sent 90 requests and each of the
+other two 60 (three rounds): one per tick, and one with each of the 30 clicks. With a click every
+second, the clicking tab sent 60 requests in 30 s and the others 30 each; with ten clicks a
+second, 330 and 30 (two rounds each).
+
+A tab that only listens asks once a second however fast the log grows, unless more than a full
+reply of entries (500) arrived since its last request. While a script appended about 170 entries
+a second, one per request, each of three listening tabs sent 17 or 18 requests in 17 s (two
+runs). While it appended as fast as the server answered, about 490 to 640 entries a second, each
+sent 13 to 17 requests in 8 to 10 s (seven runs): its ticks, and one more after each reply that
+was cut at 500 entries (6 to 8 such replies per tab in the three runs that recorded them). A tab
+makes more requests than these only while it is behind by more than a reply, or has a queue
+longer than one request carries.
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
