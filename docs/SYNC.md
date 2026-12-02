@@ -661,24 +661,20 @@ tab has had no input for three minutes. Counted on the page itself, in Chromium 
 `leanui-site` on one machine, each tab in a browser context of its own (where no range is
 given, the count was the same in every run):
 
-* a tab nobody used made a `join` request, a `sync` request right after its reply, and then 30
-  `sync` requests in 30 s (three runs);
-* of three tabs, the one whose visitor clicked every two seconds for 60 s made at most 90
-  requests in those 60 s, and each of the other two 60 in every run. At most: one per tick and
-  one with each of the 30 clicks, less one each time a click and a tick fell within a round
-  trip of each other, because a tab waits for one request at a time (the change then goes out
-  with the tick's request, or the tick asks nothing). It was 90 in nine of fourteen runs, 88
-  or 89 in four, and 66 in one, whose clicks kept falling at the moment of a tick;
-* a tab left alone made its 180th and last `sync` request 179 s after it had joined, said a
-  second later that it had stopped asking, and made no request in the next 30 s; one click
-  then, on "Resume" or on "Take a seat", was one request at once and one a second after it (two
-  tabs in each of two runs);
-* a tab that was switched off made no request while it was off; switched back on, it made one
-  at once, which carried the three changes made meanwhile, and with 500 changes waiting three
-  in a row, with 200, 200 and 100 of them (two runs);
-* a tab that opened on a log of 2,000 entries made four `sync` requests in a row: three replies
-  of 500 entries said that the log goes on and the fourth that it ends, and the next request
-  was the next tick's (two runs; on a full log of 10,000 entries, one run: 20 in a row).
+* a tab nobody used: one `join` and one `sync` request as it opened, then 30 `sync` requests
+  in 30 s (three runs);
+* three tabs, the visitor of one clicking every two seconds for 60 s: 60 requests from each of
+  the other two in every run; from the clicking one, 90 in nine of fourteen runs, 88 or 89 in
+  four and 66 in one. A tab waits for one request at a time, so a click and a tick that fall
+  together share a request;
+* a tab left alone: 180 `sync` requests in the three minutes after it joined, then the sentence
+  that it has stopped asking, and no request in the next 30 s; one click then, on "Resume" or
+  on "Take a seat", was one request at once and one a second after it (four tabs);
+* a tab switched off: no request while it was off; switched back on, one at once, which carried
+  the three changes made meanwhile, and three in a row for 500 changes (two runs);
+* a tab that opened on a log of 2,000 entries: four `sync` requests in a row, to which three
+  replies of 500 entries said that the log goes on and the fourth that it ends, and the next
+  request with the next tick (two runs; 20 in a row on a full log, one run).
 
 **How late a change shows**, between two such tabs on that machine (CI machine, to be
 re-measured on the reference Mac; no network in between): of 800 clicks at random moments in
