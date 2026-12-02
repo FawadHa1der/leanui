@@ -390,13 +390,16 @@ try {
   sheet = await checkpoint("the visitor left its seat", tabs);
   check("only A's seat is left", same(sheet, [[], [A.id], [], []]), sheet);
 
-  // ---- the offline switch, with the pointer. A double click leaves the tab online with nothing to
-  // send. After one click B's change waits in B, B reads nothing, and the change is sent when B is
-  // back. Meanwhile A double-clicks "Leave": it holds no seat, and the log has one leave of it ----
+  // ---- the offline switch. A double click with the pointer leaves the tab online with nothing to
+  // send. Switched off with the keyboard, it keeps the focus when the sentence appears. B's change
+  // then waits in B, B reads nothing, and the change is sent when B is back. Meanwhile A
+  // double-clicks "Leave": it holds no seat, and the log has one leave of it ----
   const twice = await point(B, "online", true);
   check("a double click on the switch leaves the tab online, and nothing waits in it", twice.online === true && twice.pending === 0, [twice.online, twice.pending]);
-  const before = await point(B, "online");
-  check("after one click the tab says that it is offline, and the switch has kept the focus",
+  await B.page.focus("#online");
+  await B.page.keyboard.press("Space");
+  const before = await see(B, "switched offline with the keyboard");
+  check("switched off with the keyboard, the tab says that it is offline, and the switch has kept the focus",
     before.offline !== null && await B.page.evaluate(() => document.activeElement?.id === "online"), before.offline);
   await click(B, "#take-2");
   await point(A, "leave-1", true);
