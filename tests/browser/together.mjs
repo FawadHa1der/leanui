@@ -12,7 +12,7 @@
 // tab's sheet is visible. Most clicks are made in the page, in one step with the look after them,
 // so what a click changes is seen before any reply can arrive. Each kind of control is also clicked
 // with the pointer (`point`), and a take, a leave and the switch twice in a row: the second click
-// of a double click must not do something else.
+// of a double click must not do something else. That is at one window size, 1280 by 1400.
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
@@ -183,9 +183,11 @@ async function joined(tab) {
 }
 
 // A new tab in a browser context of its own. `hold`: its `join` request waits for this promise.
-// `clock`: the page's clock is Playwright's, which the test can run forward.
+// `clock`: the page's clock is Playwright's, which the test can run forward. The window shows the
+// whole sheet without scrolling: in a scrolled page the browser may keep what is below a sentence
+// that appears where it was (scroll anchoring), and a control that moves would go unnoticed.
 async function open(label, { hold, clock } = {}) {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 1400 } })).newPage();
   // the shift its last click asked for, what its clicks wrote, and the POST requests it made
   const tab = { label, page, id: null, asked: null, sent: [], posts: { join: 0, sync: 0, other: [] } };
   opened.push(tab);
