@@ -562,6 +562,29 @@ def testHttpAdapter : IO Unit := withSite {} fun _ site => do
   expect (head.startsWith "HTTP/1.1 413") s!"body limit: {head}"
   IO.println "  Std.Http adapter over the mock transport (page, h, keep-alive, HEAD, 400/404/413): ok"
 
+/-- `blockOn` returns what `Async.block` returns: the value or the error, whether the computation
+has it at once or has to wait for it. (That the waiting thread is not woken by other tasks is
+measured, not tested: `docs/SERVER.md`, "CPU per request".) -/
+def testBlockOn : IO Unit := do
+  let later (x : Nat) : IO (IO.Promise Nat) := do
+    let p ← IO.Promise.new
+    let _ ← IO.asTask (do IO.sleep 20; p.resolve x)
+    return p
+  let failure (x : Std.Async.Async Nat) : IO String := do
+    try return s!"no error, but {← blockOn x}" catch e => return toString e
+  expectEq (← blockOn (pure 7 : Std.Async.Async Nat)) 7 "blockOn: a value that is there at once"
+  let p ← later 41
+  expectEq (← blockOn (do return (← Std.Async.await p) + 1)) 42 "blockOn: a value it waits for"
+  expectEq (← failure (throw (IO.userError "boom"))) "boom" "blockOn: an error that is there at once"
+  let q ← later 0
+  expectEq (← failure (do let _ ← Std.Async.await q; throw (IO.userError "late boom"))) "late boom" "blockOn: an error it waits for"
+  -- many tasks end while a thread waits: it still returns exactly its own result
+  let r ← later 5
+  let noise ← (List.range 200).mapM fun i => IO.asTask (pure i)
+  expectEq (← blockOn (do return (← Std.Async.await r) * 2)) 10 "blockOn: among other tasks"
+  for t in noise do discard <| IO.ofExcept (← IO.wait t)
+  IO.println "  blockOn (values and errors, at once and awaited): ok"
+
 /-! ## The route of a room of shared state -/
 
 /-- `LeanUI.Server.Sync`: the two requests of a room through the route. The decisions themselves
@@ -596,9 +619,11 @@ def testSyncRoute : IO Unit := do
   expectEq (← post "sync" "<html>").status 400 "not a request"
   expectEq (← run site (Req.ofTarget "POST" "/together/sync" #[] (ByteArray.mk #[0x37, 0xff, 0xfe]))).status 400 "not UTF-8"
   expectEq (← post "sync" (req a 2 2 ["".pushn 'x' 5000])).status 413 "too large"
-  -- with nothing to return, the answer is a reply with no entries
+  -- with nothing to return, the answer is a reply with no entries: one row, which says the epoch,
+  -- the request's start, and that the log ends there
   let r ← post "sync" (req a 2 2 [])
   expectEq (r.status, entries r) (200, some []) "sync with nothing to return"
+  expectEq r.bodyText s!"{a.epoch} 2 0" "the body of a reply with nothing"
   -- every answer of the room says no-store: a reply and a refusal as well as join
   expectEq (r.header? "cache-control") (some "no-store") "no-store on a reply"
   expectEq ((← post "sync" "<html>").header? "cache-control") (some "no-store") "no-store on a refusal"
@@ -608,6 +633,13 @@ def testSyncRoute : IO Unit := do
   for path in ["", "log", "sync/1", "join/sync"] do
     expectEq (← post path (req a 2 2 ["x"])).status 404 s!"POST {path.quote} is not a request of a room"
   expectEq (← room.state).seq.log.size 2 "none of them reached the log"
+  -- a reply that the room cut at its limit says that the log goes on, and the last one that it ends
+  let short ← SyncRoom.new { maxReply := 2 }
+  let shortSite := Route.under "/s" short.route
+  let some c := Sync.Proto.decodeJoin (← run shortSite (Req.post "/s/join" "")).bodyText | throw (IO.userError "FAILED: join")
+  expectEq (← run shortSite (Req.post "/s/sync" (req c 0 0 ["a", "b", "c"]))).bodyText s!"{c.epoch} 0 1\n1 a\n1 b"
+    "a reply of two entries of a log of three says that the log goes on"
+  expectEq (← run shortSite (Req.post "/s/sync" (req c 2 3 []))).bodyText s!"{c.epoch} 2 0\n1 c" "and the reply with the third, that it ends"
   -- eight tabs write at once, each from its own task: the room is one writer, so every message
   -- is in the log once, in its tab's order, and every tab has its own id
   let room ← SyncRoom.new
@@ -635,8 +667,10 @@ def testSyncRoute : IO Unit := do
   let some e := Sync.Proto.decodeJoin (String.fromUTF8! body) | throw (IO.userError "FAILED: join over HTTP")
   let text := req e 0 0 ["é\n"]
   let (head, body) := splitResponse (← rawHttp site s!"POST /together/sync HTTP/1.1\r\nHost: t\r\nContent-Length: {text.utf8ByteSize}\r\n\r\n{text}")
-  expect (head.startsWith "HTTP/1.1 200" && (Sync.Proto.decodeReply (String.fromUTF8! body)).map (·.entries) == some [(1, "é\n")]) s!"sync over HTTP: {head}"
-  IO.println "  the route of a room (join, sync, 400/403/404/409/413, no-store, 1,600 messages from 8 tasks; over Std.Http): ok"
+  expect (head.startsWith "HTTP/1.1 200" &&
+      Sync.Proto.decodeReply (String.fromUTF8! body) == some { epoch := e.epoch, start := 0, more := false, entries := [(1, "é\n")] })
+    s!"sync over HTTP: {head}"
+  IO.println "  the route of a room (join, sync, what a reply says about the rest of the log, 400/403/404/409/413, no-store, 1,600 messages from 8 tasks; over Std.Http): ok"
 
 /-! ## The CLI -/
 
@@ -791,6 +825,7 @@ def main (args : List String) : IO UInt32 := do
     testConcurrency
     testReplyTimeout
     testHttpAdapter
+    testBlockOn
     testSyncRoute
     testCli
     bench (args.contains "--bench")

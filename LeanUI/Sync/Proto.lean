@@ -16,8 +16,10 @@ message is, and a message with a line break stays one message.
 * `sync`: one request does both directions, "my pending messages; the log from where I am". The
   request (`Request`) is the row `<epoch> <id> <secret> <start> <firstSeq>` and then one row per
   pending message it carries; the message in row `k` is the tab's op number `firstSeq + k`. The
-  reply (`Reply`) is the row `<epoch> <start>` and then one row `<sender> <message>` per log
-  entry, from index `start`.
+  reply (`Reply`) is the row `<epoch> <start> <more>` and then one row `<sender> <message>` per
+  log entry, from index `start`. `more` is `1` if the log goes on beyond the last entry of the
+  reply (the sequencer cut the reply at its limit) and `0` if the reply reaches the end of the
+  log; no other text stands for either.
 
 `epoch` names one life of the log. A sequencer that lost its log, or started it over, answers
 under another epoch and refuses requests made for the old one, so a tab of the old log cannot put
@@ -31,11 +33,12 @@ reply, every request and every reply, whatever text the messages hold (`decodeJo
 `maxMsgs` messages and `maxMsgBytes` bytes (`request_fits`).
 
 **Not proved**: anything about a body that no encoder wrote. The decoders refuse what they
-cannot read whole; numbers are read with `String.toNat?`, which also takes `07` and `1_0`. What a
-tab does with a reply that a sequencer did not write is the business of `LeanUI.Proofs.SyncApp`:
-it cannot make the tab show a state that breaks an app's rule, and it can break everything else
-(delivery, agreement between tabs, and that nothing a user did is lost or doubled). Also not
-proved: that the bytes of a body arrive unchanged, which is HTTP's and the browser's part.
+cannot read whole; numbers are read with `String.toNat?`, which also takes `07` and `1_0` (the
+field `more` is read to the letter). What a tab does with a reply that a sequencer did not write
+is the business of `LeanUI.Proofs.SyncApp`: it cannot make the tab show a state that breaks an
+app's rule, and it can break everything else (delivery, agreement between tabs, and that nothing
+a user did is lost or doubled). Also not proved: that the bytes of a body arrive unchanged, which
+is HTTP's and the browser's part.
 -/
 @[expose] public section
 namespace LeanUI.Sync.Proto
@@ -166,25 +169,34 @@ def decodeRequest (body : String) : Option Request :=
 structure Reply where
   epoch : Nat
   start : Nat
+  /-- The log goes on beyond the last entry of this reply. -/
+  more : Bool
   entries : List (Nat × String)
   deriving BEq
 
 def encodeReply (r : Reply) : String :=
-  encodeRows ([toString r.epoch, toString r.start] :: r.entries.map fun e => [toString e.1, escape e.2])
+  encodeRows ([toString r.epoch, toString r.start, if r.more then "1" else "0"]
+    :: r.entries.map fun e => [toString e.1, escape e.2])
+
+/-- The field `more`: `1` or `0`, and no other text. -/
+def decodeMore (f : String) : Option Bool :=
+  if f = "1" then some true else if f = "0" then some false else none
 
 /-- A row that holds one log entry. -/
 def decodeEntry : List String → Option (Nat × String)
   | [who, m] => who.toNat?.map fun who => (who, unescape m)
   | _ => none
 
-/-- `none` if any row is malformed: a reply is applied whole or not at all. -/
+/-- `none` if the first row is not two numbers and `more`, or any other row is malformed: a
+reply is applied whole or not at all. -/
 def decodeReply (body : String) : Option Reply :=
   match decodeRows body with
-  | [e, s] :: rows => do
+  | [e, s, m] :: rows => do
     let epoch ← e.toNat?
     let start ← s.toNat?
+    let more ← decodeMore m
     let entries ← rows.mapM decodeEntry
-    some { epoch, start, entries }
+    some { epoch, start, more, entries }
   | _ => none
 
 end LeanUI.Sync.Proto

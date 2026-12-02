@@ -19,7 +19,8 @@ Suites (all deterministic from `--seed`):
   chaos     the same with duplicate attributes and listeners on one element
   app       end to end through `Testing.Harness`: `start`, events, `stepMsgs`, flush; routing by firing
   effects   commands and subscriptions: timers == subscriptions, one-shot and persistent callbacks
-  ssr       `Html.render` parsed back: node count, kinds, tags, texts, attributes; hazard lint
+  ssr       `Html.render` parsed back: node count, kinds, tags, texts, attributes; hazard lint;
+            hostile tag, attribute and property names are not written, unusual valid ones are
   hydrate   SSR → DOM model → `initState` with hydrate = true → invariants → random patches
   soak      long sessions (1500 edits): every invariant, handles and slots bounded by high-water marks
   lazy      exact lazy-thunk counts in targeted scenarios
@@ -454,6 +455,55 @@ def hazardClass (h : String) : String := Id.run do
     else if !inTag then out := out.push c
   return (out.splitOn " (").head!
 
+/-- Case `i` of the name check (`LeanUI.Render` writes only names the HTML parser reads back as one
+name): the probes, one per hostile or unusual name, then random views with some names replaced. -/
+def nameCase (seed : UInt64) (i : Nat) : T :=
+  if h : i < nameProbes.size then nameProbes[i]
+  else ((do renameSome (← genTree {})).run' (Rng.ofCase (seed + 12) i)).1
+
+/-- How many names of `t` are not valid (`Ssr.underPolicy` replaces or drops them). -/
+partial def invalidNames : T → Nat
+  | .text _ => 0
+  | .lazy _ b => invalidNames b
+  | .elem _ tag attrs kids =>
+    kids.foldl (fun n k => n + invalidNames k) <|
+      (if Ssr.validTagName tag then 0 else 1) +
+      (attrs.filter fun | .attr n _ | .prop n _ => !Ssr.validAttrName n | _ => false).size
+
+/-- The name check, two ways. Render's check (on UTF-8 bytes) and the tests' statement of the
+rule (on characters) must agree for every character `c` below U+0300 and a few above, on the
+strings `c`, `ac`, `ca` and `acb`, on `c` right after a character of two, three and four UTF-8
+bytes, and on `c` 60 and 300 bytes into a name. And a view with hostile and unusual names must
+parse back to exactly `Ssr.underPolicy` of it: no element and no attribute beyond the view's valid
+ones, and all of those. Returns the number of views, the hostile names in them, and the failures. -/
+def nameChecks (o : Opts) : IO (Nat × Nat × Array String) := do
+  let mut fails : Array String := #[]
+  let long := "".pushn 'a' 60
+  let longer := "".pushn 'a' 300
+  for c in (List.range 0x300 ++ [0x2028, 0x3000, 0xFEFF, 0xFFFD, 0x1F600]).map Char.ofNat do
+    for s in [s!"{c}", s!"a{c}", s!"{c}a", s!"a{c}b", s!"é{c}", s!"aé{c}b", s!"a€{c}", s!"a😀{c}",
+        s!"{long}{c}b", s!"{longer}{c}b"] do
+      if tagNameOk s != Ssr.validTagName s then
+        fails := fails.push s!"tagNameOk {s.quote} is {tagNameOk s}, the rule says {Ssr.validTagName s}"
+      if attrNameOk s != Ssr.validAttrName s then
+        fails := fails.push s!"attrNameOk {s.quote} is {attrNameOk s}, the rule says {Ssr.validAttrName s}"
+  let n := nameProbes.size + 250 * o.factor
+  let mut hostile := 0; let mut shown := 0
+  for i in [0:n] do
+    let t := nameCase o.seed i
+    hostile := hostile + invalidNames t
+    -- the generator keeps these trees free of hazards, so every one must be exact
+    let bad := match (Ssr.hazards (Ssr.underPolicy t))[0]? with
+      | some h => some s!"the tree has a hazard ({h})"
+      | none => (Ssr.roundTrip t).failures[0]?
+    if let some f := bad then
+      fails := fails.push s!"names tree {i}: {f}"
+      if shown < 3 then
+        shown := shown + 1
+        let m ← shrinkTree (fun t => pure (!(Ssr.roundTrip t).failures.isEmpty)) t (← IO.mkRef 3000)
+        IO.println s!"  FAIL names tree {i}: {f}\n    minimized: {m.toLean 4}\n    renders: {(Ssr.roundTrip m).html.quote}\n    {(Ssr.roundTrip m).failures[0]?}"
+  return (n, hostile, fails)
+
 def ssrSuite (o : Opts) : IO Outcome := do
   let n := 750 * o.factor
   let mut clean := 0; let mut cleanFail := 0; let mut hazardous := 0; let mut diverged := 0
@@ -496,8 +546,11 @@ def ssrSuite (o : Opts) : IO Outcome := do
       let only (t : T) : Bool := let hs := Ssr.hazards t; !hs.isEmpty && hs.all (hazardClass · == cls)
       let m ← shrinkTree (fun t => pure (only t && !(Ssr.roundTrip t).failures.isEmpty)) t (← IO.mkRef 2000)
       IO.println s!"    e.g. {cls}: {(Ssr.roundTrip m).html}  →  {(Ssr.roundTrip m).failures[0]?.getD ""}"
-  return { name := "ssr", ok := cleanFail == 0,
-           line := s!"{n} trees rendered and parsed back; {clean - cleanFail}/{clean} hazard-free exact, {diverged}/{hazardous} hazardous diverge (lint sound: {cleanFail == 0})" }
+  let (named, hostile, nameFails) ← nameChecks o
+  for f in nameFails.toList.take 5 do IO.println s!"  FAIL {f}"
+  IO.println s!"  {named} trees with hostile and unusual names ({hostile} hostile names): {named - (nameFails.filter (·.startsWith "names tree")).size}/{named} parse back without them, exactly"
+  return { name := "ssr", ok := cleanFail == 0 && nameFails.isEmpty,
+           line := s!"{n} trees rendered and parsed back; {clean - cleanFail}/{clean} hazard-free exact, {diverged}/{hazardous} hazardous diverge (lint sound: {cleanFail == 0}); name check: {nameFails.size} failing" }
 
 /-! ## soak: long sessions, bounded allocation -/
 
@@ -1262,8 +1315,18 @@ def corpusSuite (o : Opts) (dir : String) : IO Outcome := do
     let hz := Corpus.jsonArr ((Ssr.hazards t).map Corpus.json)
     lines := lines.push s!"\{\"case\":{i},\"parse\":{Corpus.json html},\"view\":{Corpus.json (Ssr.ssrCanon t)},\"model\":{model},\"hazards\":{hz}}"
     parses := parses + 1
+  -- name checks: views with hostile and unusual names, which the browser loads as documents
+  -- (so that a hostile name written as it is would run its script) and compares the same way
+  let mut names := 0
+  for i in [0:nameProbes.size + 60 * o.factor] do
+    let t := nameCase o.seed i
+    let html := t.toHtml'.render
+    let model := match Ssr.modelCanon html with | some c => Corpus.json c | none => "null"
+    let hz := Corpus.jsonArr ((Ssr.hazards (Ssr.underPolicy t)).map Corpus.json)
+    lines := lines.push s!"\{\"case\":{i},\"names\":{Corpus.json html},\"view\":{Corpus.json (Ssr.ssrCanon (Ssr.underPolicy t))},\"model\":{model},\"hazards\":{hz}}"
+    names := names + 1
   IO.FS.writeFile (dir ++ "/corpus.jsonl") ("\n".intercalate lines.toList ++ "\n")
-  return { name := "corpus", ok := true, line := s!"{lines.size - parses} sessions, {steps} buffers, {parses} parse checks → {dir}/corpus.jsonl; {tlines.size} template scenarios → {dir}/templates.jsonl" }
+  return { name := "corpus", ok := true, line := s!"{lines.size - parses - names} sessions, {steps} buffers, {parses} parse checks, {names} name checks → {dir}/corpus.jsonl; {tlines.size} template scenarios → {dir}/templates.jsonl" }
 
 /-! ## main -/
 

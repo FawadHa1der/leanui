@@ -290,24 +290,43 @@ def incWord (t : ByteArray) (k : Nat) : ByteArray :=
 theorem incWord_size (t : ByteArray) (k : Nat) : (incWord t k).size = t.size := by
   simp [incWord]
 
+/-- `histAdd`'s Lean body as a compiled function with a C name: what the inline C below calls for
+a shared table (see `set32Slow`). It owns `t` and returns a copy with the four counts added.
+`histAdd`'s size hypothesis is not a parameter: the body does not use it (`incWord` reads and
+writes with bounds checks). -/
+@[export leanui_editor_hist_add_slow, noinline]
+def histAddSlow (t : ByteArray) (v : UInt32) : ByteArray :=
+  let r := v &&& 255
+  let g := (v >>> 8) &&& 255
+  let b := (v >>> 16) &&& 255
+  let y := (54 * r + 183 * g + 19 * b + 128) >>> 8
+  incWord (incWord (incWord (incWord t r.toNat) (256 + g.toNat)) (512 + b.toNat)) (768 + y.toNat)
+
 /-- Count the pixel `v` (a little-endian word): one more in bins `r`, `256 + g`, `512 + b` and
 `768 + (54 r + 183 g + 19 b + 128) / 256` of the table `t` (at least 4096 bytes). -/
 @[extern c inline "({ lean_object *t_ = #1; uint32_t v_ = #2; \
-  if (LEAN_UNLIKELY(!lean_is_exclusive(t_))) t_ = lean_copy_byte_array(t_); \
-  typedef uint32_t __attribute__((aligned(1))) u32u_; \
-  u32u_ *w_ = (u32u_ *)lean_sarray_cptr(t_); \
-  uint32_t r_ = v_ & 255, g_ = (v_ >> 8) & 255, l_ = (v_ >> 16) & 255; \
-  uint32_t k_[4] = { r_, 256 + g_, 512 + l_, 768 + ((54 * r_ + 183 * g_ + 19 * l_ + 128) >> 8) }; \
-  for (int j_ = 0; j_ < 4; j_++) { \
-    if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) w_[k_[j_]] += 1; \
-    else w_[k_[j_]] = __builtin_bswap32(__builtin_bswap32(w_[k_[j_]]) + 1); } \
-  t_; })", expose]
+  if (LEAN_UNLIKELY(!lean_is_exclusive(t_))) { \
+    extern lean_object *leanui_editor_hist_add_slow(lean_object *, uint32_t); \
+    t_ = leanui_editor_hist_add_slow(t_, v_); \
+  } else { \
+    typedef uint32_t __attribute__((aligned(1))) u32u_; \
+    u32u_ *w_ = (u32u_ *)lean_sarray_cptr(t_); \
+    uint32_t r_ = v_ & 255, g_ = (v_ >> 8) & 255, l_ = (v_ >> 16) & 255; \
+    uint32_t k_[4] = { r_, 256 + g_, 512 + l_, 768 + ((54 * r_ + 183 * g_ + 19 * l_ + 128) >> 8) }; \
+    for (int j_ = 0; j_ < 4; j_++) { \
+      if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) w_[k_[j_]] += 1; \
+      else w_[k_[j_]] = __builtin_bswap32(__builtin_bswap32(w_[k_[j_]]) + 1); } \
+  } t_; })", expose]
 def histAdd (t : ByteArray) (v : UInt32) (_ht : 4096 ≤ t.size) : ByteArray :=
   let r := v &&& 255
   let g := (v >>> 8) &&& 255
   let b := (v >>> 16) &&& 255
   let y := (54 * r + 183 * g + 19 * b + 128) >>> 8
   incWord (incWord (incWord (incWord t r.toNat) (256 + g.toNat)) (512 + b.toNat)) (768 + y.toNat)
+
+-- What the C falls back to is the specification: the same body (checked by the kernel). That the
+-- C's own increments give the same table is tested, not proved (`tests/Editor.lean`).
+example (t : ByteArray) (v : UInt32) (ht : 4096 ≤ t.size) : histAddSlow t v = histAdd t v ht := rfl
 
 theorem histAdd_size (t : ByteArray) (v : UInt32) (ht : 4096 ≤ t.size) : (histAdd t v ht).size = t.size := by
   simp [histAdd, incWord_size]

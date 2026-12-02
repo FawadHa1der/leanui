@@ -272,6 +272,88 @@ def genTree (cfg : Config := {}) : G T := do
   let attrs ← genAttrs cfg .flow "div"
   return .elem .html "div" attrs (← genKids cfg .flow 1)
 
+/-! ## Names for the server rendering's name check
+
+`LeanUI.Render` must not write the names in `hostileTags` and `hostileAttrs`, and must write
+those in `unusualTags` and `unusualAttrs` as they are (`Ssr.underPolicy` says what a view with
+such names renders as). Eight of the hostile names hold markup that sets `window.__pwned` when a
+browser loads a page with the name written as it is (a script, an image's `onerror`, an `svg`'s
+`onload`): tests/browser/fuzz.mjs looks for that. -/
+
+/-- Not tag names: empty, markup, one refused character each (tab, line feed, form feed, carriage
+return, space, `/`, `>`, NUL), no ASCII letter in front (among them the characters next to the
+letters: `@`, `[`, the backtick and `{`), a refused character right after a non-ASCII letter
+(`aé b`), or markup after 54 bytes that a name may hold. -/
+def hostileTags : Array String :=
+  #["", "img src=x onerror=window.__pwned=2", "script>window.__pwned=3</script", "svg onload=window.__pwned=4",
+    "a\tb", "a\nb", "a\x0cb", "a\rb", "a b", "a/b", "a>b", "a\x00b",
+    "1a", "-a", "_a", ":a", "é", "!--", "?a", "/a", "@a", "[a", "`a", "{a", "aé b",
+    "a-custom-element-whose-name-is-longer-than-forty-bytes><img src=x onerror=window.__pwned=7"]
+
+/-- Not attribute names: empty, markup, one refused character each (the tag names' and `=`,
+`"`, `'`, `<`), once also in front (`=a`) and once right after a non-ASCII letter (`é b`), or
+markup after 55 bytes that a name may hold. -/
+def hostileAttrs : Array String :=
+  #["", "a><img src=x onerror=window.__pwned=1 b", "x><script>window.__pwned=5</script><i y",
+    "src=x onerror=window.__pwned=6 y",
+    "a\tb", "a\nb", "a\x0cb", "a\rb", "a b", "a/b", "a>b", "a=b", "a\x00b", "a\"b", "a'b", "a<b", "=a",
+    "é b",
+    "data-an-attribute-whose-name-is-longer-than-forty-bytes><img src=x onerror=window.__pwned=8 b"]
+
+/-- Letters whose code points end in the byte of a refused character (U+0120 in 0x20, a space;
+then `>`, `/`, NUL, line feed, tab, form feed, carriage return, `=`, `"`, `'`, `<`). They are
+valid in a name; a check on the low byte of each character would refuse them. -/
+def lowByteLetters : String := "\u0120\u013e\u022f\u0100\u010a\u0109\u010c\u010d\u013d\u0122\u0127\u013c"
+
+/-- Tag names that are valid, however unusual (`=`, `"`, `'` and `<` are refused in attribute names
+only), the last one 54 bytes long. No ASCII upper case: the HTML parser would lower it. -/
+def unusualTags : Array String :=
+  #["my-el", "x-é", "x-😀", "a" ++ lowByteLetters, "a<b", "a\"b", "a'b", "a=b", "a&b", "x.y", "x:y", "x_y", "h7",
+    "a-custom-element-whose-name-is-longer-than-forty-bytes"]
+
+/-- Attribute names that are valid, however unusual, the last one 55 bytes long. No ASCII upper
+case, and no character beyond U+FFFF (the browser test sorts names by UTF-16 unit, the model by
+character). -/
+def unusualAttrs : Array String :=
+  #["xlink:href", "x.y", "x_y", "@click", ":bind", "#ref", "[a]", "a&b", "a\\b", "a?b", "-a", "1", "é", "data-é",
+    "a\u00a0b", "a" ++ lowByteLetters,
+    "data-an-attribute-whose-name-is-longer-than-forty-bytes"]
+
+/-- One view per hostile name (as a tag; as an attribute and as a property of each kind), then
+the unusual names: each tag, and every attribute name on an HTML and on an SVG element. -/
+def nameProbes : Array T :=
+  let root (kids : Array T) : T := .elem .html "div" #[] kids
+  (hostileTags.map fun n => root #[.elem .html n #[.attr "id" "p"] #[.text "x"]]) ++
+  (hostileAttrs.map fun n => root #[
+    .elem .html "div" #[.attr n "v"] #[], .elem .html "img" #[.attr n "v"] #[],
+    .elem .html "input" #[.prop n (.str "v")] #[], .elem .html "input" #[.prop n (.bool true)] #[],
+    .elem .html "input" #[.prop n (.num 8)] #[]]) ++
+  (unusualTags.map fun n => root #[.elem .html n #[.attr "id" "p"] #[.text "x"]]) ++
+  #[root #[.elem .html "div" (unusualAttrs.map (.attr · "v")) #[]],
+    root #[.elem .svg "svg" (unusualAttrs.map (.attr · "v")) #[]]]
+
+/-- Give some elements, attributes and properties of `t` a hostile or an unusual name, and some
+elements one more attribute with a hostile name. Only HTML elements other than `ul` and `li` get
+another tag, so with the hostile names gone the tree is still one the HTML parser rebuilds as it
+is (no hazard). -/
+partial def renameSome (t : T) (pct : Nat := 20) : G T := do
+  let odd (hostile unusual : Array String) : G String := do
+    if ← chance 50 then pick hostile else pick unusual
+  match t with
+  | .text s => return .text s
+  | .lazy pin b => return .lazy pin (← renameSome b pct)
+  | .elem ns tag attrs kids =>
+    let tag ← if ns == .html && tag != "ul" && tag != "li" && (← chance pct) then odd hostileTags unusualTags
+      else pure tag
+    let mut as := #[]
+    for a in attrs do
+      match a with
+      | .attr n v => as := as.push (.attr (← if ← chance pct then odd hostileAttrs unusualAttrs else pure n) v)
+      | .prop n v => as := as.push (.prop (← if ← chance pct then odd hostileAttrs unusualAttrs else pure n) v)
+      | a => as := as.push a
+    if ← chance pct then as := as.push (.attr (← pick hostileAttrs) (← genString valuePieces 2))
+    return .elem ns tag as (← kids.mapM (renameSome · pct))
+
 /-! ## Edit sites and random edits -/
 
 structure Site where

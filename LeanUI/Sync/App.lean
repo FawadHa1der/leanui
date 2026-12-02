@@ -16,18 +16,32 @@ the patch protocol know nothing about shared state.
 **Round trips** (`LeanUI.Sync.Proto`). A tab first asks `join` for its id, the secret that goes
 with it, and the epoch of the log. Every later request (`sync`) carries all three, and does both
 directions: "my pending messages; the log from where I am". The tab polls, with one request in
-flight at a time: it sends one `sync` request at every tick of its timer (`pollMs`, one second),
-and one at once for a shared message of its user. So a change shows in the other tabs up to a
-second later, and a server gets about one request a second from every tab that is asking.
+flight at a time: it sends one `sync` request at every tick of its timer (`pollMs`, one second)
+and one at once for a shared message of its user; after a reply it asks again at once only
+while it is behind or has more to send (next paragraph). So a change that is in the log shows
+in the other tabs up to a second later, and a server gets one request a second from every tab
+that is asking, whether anything changed or not, and one for each shared message a user sends.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
-After that, a request follows a reply at once only if that reply carried log entries and the tab
-still has messages pending (the rest of a long queue, or what its user did while the request was
-in flight). Otherwise the next request waits for a tick of the timer or for the user: a shared
-message is sent at once, and so is a request when the user turns the offline switch on or resumes
-a paused tab; while a request is in flight, they wait for the next one. A UI message that stays
-in the tab starts no request. So a server that answers at once with nothing, or with an error, is
-asked again at the pace of the timer, and once more for each of those inputs.
+After that, a request follows a reply at once if and only if the reply brought the tab log
+entries it did not have (its `seen` grew) and there is more to do: the reply says that the log
+goes on beyond it (`more`: the room cut the reply at its limit), or the tab still has messages
+to send (the rest of a long queue, or what its user did while the request was in flight). So a
+tab that is behind reads the log in back-to-back round trips and asks nothing after the reply
+that says the log ends, and a tab with a long queue sends it in back-to-back round trips. A tab
+that only listens asks once per tick however fast the log grows, unless more than one full
+reply of entries arrived since its last request. A shared message of the tab's own user costs
+at most one request of its own: the reply that confirms it is followed by another only if the
+log goes on beyond it or more messages wait. A reply that brings the tab nothing new is never
+followed at once, whatever it says: an empty one, a stale one or one that arrives twice, an
+error, entries the tab already has. The next request then waits for a tick of the timer or for
+the user: a shared message is sent at once, and so is a request when the user turns the offline
+switch on or resumes a paused tab; while a request is in flight, they wait for the next one. A
+UI message that stays in the tab starts no request. So after its first `sync` request, every
+request of a tab that is not paced by the timer or caused by its user is paid for by at least
+one new log entry: a server that answers at once with nothing new, or with an error, is asked
+again at the pace of the timer, and once more for each of those inputs. (A tab that is paused,
+or whose log is lost, issues no request at all: see below.)
 
 **A request with no answer is given up.** The tab counts the timer ticks since it issued its
 request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
@@ -61,16 +75,16 @@ for every such list holds on what the program shows, whatever the server and the
 the queue never holds more than `maxPending` messages.
 
 **Not proved**: that the round trips do their job (that a pending message reaches the log, that a
-tab catches up, that the tab gives a request up, stops and resumes as described).
-`tests/Sync.lean` runs this program against the room, through a network with faults, and checks
-that on simulated runs.
+tab catches up), and anything about when a request is issued: the rule above, giving a request
+up, the idle stop and the resume are tested, not proved. `tests/Sync.lean` runs this program
+against the room, through a network with faults, and checks all of it on simulated runs.
 -/
 @[expose] public section
 namespace LeanUI.Sync
 
 /-- The time between two ticks of a tab's timer, at each of which the tab asks, in milliseconds:
-one second, because the native server spends CPU on every request, an empty one included: three
-to four milliseconds on a `sync` request where it was measured (`docs/SYNC.md`, section 4). -/
+one second, because the native server spends CPU on every request, an empty one included: about
+two milliseconds on a `sync` request where it was measured (`docs/SYNC.md`, section 4). -/
 def pollMs : Nat := 1000
 /-- How long a tab keeps asking without input from its user, in milliseconds. -/
 def idleMs : Nat := 180000
@@ -184,7 +198,9 @@ def giveUp (m : Model σ L) : Model σ L :=
   if m.busy && giveUpMs ≤ m.asked * pollMs then { m with busy := false, errors := m.errors + 1 } else m
 
 /-- A response to a sync request arrived. If it is a reply for this tab's epoch, its entries are
-applied. Returns the model, and whether the reply brought log entries. -/
+applied. Returns the model, and whether the tab asks again at once: the reply brought it log
+entries it did not have (its `seen` grew), and there is more to do: the reply says that the log
+goes on (`more`), or the tab still has messages to send. -/
 def onReply (wire : Machine σ String) (r : Response) (m : Model σ L) : Model σ L × Bool :=
   -- with the switch off the tab is offline: a reply that still arrives is dropped
   if !m.online then (m, false)
@@ -200,7 +216,7 @@ def onReply (wire : Machine σ String) (r : Response) (m : Model σ L) : Model �
         let foreign := (c.seen - m.client.seen) - (c.acked - m.client.acked)
         let replayed := foreign > 0 && !m.client.pending.isEmpty
         ({ m with client := c, syncs := m.syncs + 1, replays := m.replays + (if replayed then 1 else 0) },
-         !rep.entries.isEmpty)
+         m.client.seen < c.seen && (rep.more || !c.pending.isEmpty))
 
 /-- One message of the program. -/
 def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L × Cmd (Msg ι)
@@ -230,10 +246,11 @@ def Shared.step (app : Shared σ μ L ι) : Msg ι → Model σ L → Model σ L
                          client := Client.new app.wire j.id }
       | none => ({ m with busy := false, errors := m.errors + 1 }, .none)
   | .synced r, m =>
-    let (m, more) := onReply app.wire r { m with busy := false }
-    -- more to send (the rest of a long pending queue, or what was done while the request was in
-    -- flight): now, not at the next tick. Never right after a reply with nothing in it.
-    if more && !m.client.pending.isEmpty then request m else (m, .none)
+    let (m, again) := onReply app.wire r { m with busy := false }
+    -- the reply brought new entries and there is more to do (the rest of a long log, or messages
+    -- still to send): ask now, not at the next tick. Never right after a reply that brought
+    -- nothing new, whatever it says.
+    if again then request m else (m, .none)
 
 /-- The `Program` of a shared app. The page's flags go to `initLocal`. The timer stops while the
 tab is paused or lost. -/

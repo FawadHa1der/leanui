@@ -9,6 +9,9 @@ constructs Render can produce: tags, quoted attributes, text, comments, void ele
 character references. It also models the parser rules that make a naive round trip lossy:
 
 * input preprocessing: `\r\n` and `\r` become `\n` (also inside attribute values);
+* a tag starts only at an ASCII letter and its name runs to white space, `/` or `>`; an
+  attribute's name runs to white space, `/`, `>` or `=` (any other character, `<` or a non-ASCII
+  letter included, is part of the name);
 * tag and attribute names are ASCII-lowercased;
 * a repeated attribute keeps its *first* value (the DOM's `setAttribute` keeps the last);
 * a line feed right after `<pre>`, `<listing>` or `<textarea>` is dropped;
@@ -83,8 +86,11 @@ def decodeEntities (s : String) : String := Id.run do
     else out := out.push c; i := i + 1
   return out
 
-private def isNameByte (c : UInt8) : Bool :=
-  (c ≥ 97 && c ≤ 122) || (c ≥ 65 && c ≤ 90) || (c ≥ 48 && c ≤ 57) || c == 45 || c == 95 || c == 58 || c == 46
+private def isLetterByte (c : UInt8) : Bool := (c ≥ 97 && c ≤ 122) || (c ≥ 65 && c ≤ 90)
+/-- White space in a tag: tab, line feed, form feed, space (`\r` is a line feed by now). -/
+private def isSpaceByte (c : UInt8) : Bool := c == 9 || c == 10 || c == 12 || c == 32
+/-- The bytes that end a tag name; with `=`, the bytes that end an attribute name. -/
+private def endsTagName (c : UInt8) : Bool := isSpaceByte c || c == 47 || c == 62
 
 private def str (b : ByteArray) (i j : Nat) : String := String.fromUTF8! (b.extract i j)
 
@@ -147,7 +153,7 @@ def parse (html : String) : Except String (Array PNode) := do
       continue
     if i + 1 < b.size && b[i + 1]! == 47 then
       let mut j := i + 2
-      while j < b.size && isNameByte b[j]! do j := j + 1
+      while j < b.size && !endsTagName b[j]! do j := j + 1
       let tag := lower (str b (i + 2) j)
       if j ≥ b.size || b[j]! != 62 then throw s!"malformed end tag at byte {i}"
       if stack.size ≤ 1 then throw s!"end tag </{tag}> with nothing open at byte {i}"
@@ -156,20 +162,22 @@ def parse (html : String) : Except String (Array PNode) := do
       stack := pushKid stack.pop (.elem top.tag top.attrs top.kids)
       i := j + 1
       continue
-    -- start tag
+    -- start tag. This `<` is not in `</` or `<!--`, and a browser too starts a tag at it only if
+    -- an ASCII letter follows: before `!` or `?` it begins something else, such as a comment, and
+    -- before anything else it is text. Render never writes a `<` in such a place.
     let mut j := i + 1
-    while j < b.size && isNameByte b[j]! do j := j + 1
-    if j == i + 1 then throw s!"malformed tag at byte {i}"
+    if !(j < b.size && isLetterByte b[j]!) then throw s!"malformed tag at byte {i}"
+    while j < b.size && !endsTagName b[j]! do j := j + 1
     let tag := lower (str b (i + 1) j)
     let mut attrs : Array (String × String) := #[]
     let mut done := false
     while !done do
-      while j < b.size && (b[j]! == 32 || b[j]! == 10 || b[j]! == 9) do j := j + 1
+      while j < b.size && isSpaceByte b[j]! do j := j + 1
       if j ≥ b.size then throw s!"unterminated tag <{tag}> at byte {i}"
       if b[j]! == 62 then j := j + 1; done := true; continue
       if b[j]! == 47 && j + 1 < b.size && b[j + 1]! == 62 then j := j + 2; done := true; continue
       let k := j
-      while j < b.size && b[j]! != 61 && b[j]! != 32 && b[j]! != 62 && b[j]! != 47 && b[j]! != 10 do j := j + 1
+      while j < b.size && b[j]! != 61 && !endsTagName b[j]! do j := j + 1
       if j == k then throw s!"malformed attribute in <{tag}> at byte {j}"
       let name := lower (str b k j)
       let mut value := ""
@@ -184,7 +192,7 @@ def parse (html : String) : Except String (Array PNode) := do
           j := j + 1
         else
           let v := j
-          while j < b.size && b[j]! != 32 && b[j]! != 62 do j := j + 1
+          while j < b.size && !isSpaceByte b[j]! && b[j]! != 62 do j := j + 1
           value := decodeEntities (str b v j)
       -- the HTML parser keeps the first of repeated attributes
       if !(attrs.any (·.1 == name)) then attrs := attrs.push (name, value)
@@ -354,6 +362,39 @@ partial def hazards (t : T) (ancestors : List (Ns × String) := []) : Array Stri
     for k in kids do out := out ++ hazards k ((ns, tag) :: ancestors)
     return out
 
+/-! ## Names
+
+`LeanUI.Render` writes a tag or attribute name only if the HTML tokenizer reads it back as one
+name, with ASCII upper case lowered (`tagNameOk`, `attrNameOk`). This is the same rule written
+again, on characters where Render checks UTF-8 bytes, so that the tests compare two statements
+of it. -/
+
+/-- White space in the HTML parser (a carriage return becomes a line feed before anything else). -/
+private def isHtmlSpace (c : Char) : Bool := c == '\t' || c == '\n' || c == '\x0c' || c == '\r' || c == ' '
+
+/-- A tag name Render writes: an ASCII letter, then no white space, `/`, `>` or NUL. -/
+def validTagName (s : String) : Bool :=
+  (match s.toList with
+    | c :: _ => ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z')
+    | [] => false) &&
+  !s.any fun c => isHtmlSpace c || c == '/' || c == '>' || c == '\x00'
+
+/-- An attribute or property name Render writes: not empty, and no white space, `/`, `>`, `=`, NUL,
+`"`, `'` or `<`. -/
+def validAttrName (s : String) : Bool :=
+  !s.isEmpty && !s.any fun c =>
+    isHtmlSpace c || c == '/' || c == '>' || c == '=' || c == '\x00' || c == '"' || c == '\'' || c == '<'
+
+/-- The view the server rendering of `t` must show: an element whose tag name is not valid is
+`x-invalid`, and attributes and properties whose name is not valid are gone. A view whose names
+are all valid is unchanged. -/
+partial def underPolicy : T → T
+  | .text s => .text s
+  | .lazy pin b => .lazy pin (underPolicy b)
+  | .elem ns tag attrs kids =>
+    .elem ns (if validTagName tag then tag else "x-invalid")
+      (attrs.filter fun | .attr n _ | .prop n _ => validAttrName n | _ => true) (kids.map underPolicy)
+
 /-! ## The round-trip property -/
 
 structure Report where
@@ -362,7 +403,8 @@ structure Report where
   failures : Array String := #[]
 
 /-- Render `t`, parse it back and compare the hydration walk with what `mount` allocates:
-node count (`countNodes`, `mount`), kinds, namespaces, tags, texts, attributes. -/
+node count (`countNodes`, `mount`), kinds, namespaces, tags, texts, attributes. Names are
+compared with `underPolicy t` (which is `t` unless it has an invalid name). -/
 def roundTrip (t : T) : Report := Id.run do
   let v := t.toHtml'
   let html := v.render
@@ -370,7 +412,7 @@ def roundTrip (t : T) : Report := Id.run do
   | .error e => return { html, failures := #[s!"parse: {e}"] }
   | .ok nodes =>
     let cs := claims 0 "" none #[] nodes
-    let want := expectedClaims t
+    let want := expectedClaims (underPolicy t)
     let mut out := #[]
     let counted := countNodes v
     let allocated := ((mount v).run ({} : DiffState String)).2.nextNode.toNat - 1

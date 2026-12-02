@@ -264,6 +264,73 @@ def testRender : IO Unit := do
   unless got == want do throw (IO.userError s!"render: {got}")
   IO.println "  render: ok"
 
+/-- `Html.render` writes a tag or attribute name only if the HTML tokenizer reads it back as one
+name, with ASCII upper case lowered (LeanUI/Render.lean): the exact output for names it must
+refuse and for unusual names it must write as they are. -/
+def testRenderNames : IO Unit := do
+  let mut checks := 0
+  let same (v : Html Unit) (want what : String) : IO Unit :=
+    unless v.render == want do
+      throw (IO.userError s!"render names, {what}: {v.render.quote}, expected {want.quote}")
+  -- A refused name as an attribute and as a property of each of the three forms, each on an
+  -- element of its own: a property is also left out when an attribute of its name exists, so
+  -- beside such an attribute this would not notice a property whose name is not checked.
+  let refused (name : String) : IO Unit := do
+    same (el "p" #[.attr name "v"] #[]) "<p></p>" s!"attribute {name.quote}"
+    same (el "p" #[.prop name (.str "v")] #[]) "<p></p>" s!"string property {name.quote}"
+    same (el "p" #[.prop name (.bool true)] #[]) "<p></p>" s!"boolean property {name.quote}"
+    same (el "p" #[.prop name (.num 2)] #[]) "<p></p>" s!"number property {name.quote}"
+  -- an attribute or property with a refused name is not written (properties render three ways)
+  let markup := "a><img src=x onerror=window.__pwned=1 b"
+  same (el "div" #[.attr markup "v"] #[text "hi"]) "<div>hi</div>" "attribute"
+  same (el "input" #[.prop markup (.str "v")] #[]) "<input>" "string property"
+  same (el "input" #[.prop markup (.bool true)] #[]) "<input>" "boolean property"
+  same (el "input" #[.prop markup (.num 2)] #[]) "<input>" "number property"
+  -- an element with a refused tag name is `x-invalid`, with its attributes and children
+  same (el "img src=x onerror=window.__pwned=2" #[cls "c"] #[text "hi"]) "<x-invalid class=\"c\">hi</x-invalid>" "tag"
+  same (el "a b" #[.attr "c d" "v", id "i"] #[el "e/f" #[.attr "g>h" "v"] #[text "t"], text "u"])
+    "<x-invalid id=\"i\"><x-invalid>t</x-invalid>u</x-invalid>" "nested"
+  -- the empty name
+  same (el "" #[.attr "" "v", id "i"] #[]) "<x-invalid id=\"i\"></x-invalid>" "empty names"
+  refused ""
+  checks := checks + 11
+  -- each refused character: at the start, in the middle and at the end of a name, right after a
+  -- non-ASCII letter, and 60 bytes into a name
+  let long := "".pushn 'a' 60
+  for c in ['\t', '\n', '\x0c', '\r', ' ', '/', '>', '\x00'] do
+    for name in [s!"{c}a", s!"a{c}b", s!"a{c}", s!"aé{c}b", s!"{long}{c}b"] do
+      same (el name #[] #[]) "<x-invalid></x-invalid>" s!"tag {name.quote}"
+      checks := checks + 1
+  for c in ['\t', '\n', '\x0c', '\r', ' ', '/', '>', '=', '\x00', '"', '\'', '<'] do
+    for name in [s!"{c}", s!"{c}a", s!"a{c}b", s!"a{c}", s!"é{c}b", s!"{long}{c}b"] do
+      refused name
+      checks := checks + 4
+  -- a tag name starts with an ASCII letter (`@`, `[`, the backtick and `{` are the characters next
+  -- to `A`, `Z`, `a` and `z`)
+  for name in ["1a", "-a", "_a", ":a", "é", "!--", "?a", "/a", "@a", "[a", "`a", "{a", "\u0120"] do
+    same (el name #[] #[]) "<x-invalid></x-invalid>" s!"tag {name.quote}"
+    checks := checks + 1
+  -- valid names are written as they are, however unusual: upper case, a custom element, a
+  -- non-ASCII letter after the first character, a long name
+  same (el "my-el" #[.attr "data-x" "1", .attr "aria-label" "l", .attr "xlink:href" "#a", .attr "viewBox" "0 0 1 1"] #[])
+    "<my-el data-x=\"1\" aria-label=\"l\" xlink:href=\"#a\" viewBox=\"0 0 1 1\"></my-el>" "unusual attributes"
+  same (el "DIV" #[.attr "ID" "i", .prop "tabIndex" (.num 2), .prop "é" (.bool true)] #[el "my-élément" #[] #[], el "h1" #[] #[]])
+    "<DIV ID=\"i\" tabIndex=\"2.000000\" é><my-élément></my-élément><h1></h1></DIV>" "upper case and non-ASCII"
+  same (el s!"x-{long}" #[.attr s!"data-{long}" "v", .prop s!"é{long}" (.bool true)] #[])
+    s!"<x-{long} data-{long}=\"v\" é{long}></x-{long}>" "long names"
+  -- `=`, `"`, `'` and `<` are refused in attribute names only
+  same (el "a=b\"c'd<e" #[] #[]) "<a=b\"c'd<e></a=b\"c'd<e>" "a tag name with =, quotes and <"
+  -- letters whose code points end in the byte of a refused character (U+0120 in 0x20, U+013E in
+  -- `>`, U+022F in `/`, U+0100 in NUL, U+013D in `=`, U+0122 in `"`): the check reads UTF-8 bytes
+  let low := "\u0120\u013e\u022f\u0100\u013d\u0122"
+  same (el ("a" ++ low) #[.attr low "v"] #[]) s!"<a{low} {low}=\"v\"></a{low}>" "letters ending in a refused byte"
+  -- a refused name does not hide a valid one, a void element stays void, and the line feed
+  -- that `pre` doubles is not doubled in `x-invalid`
+  same (el "br" #[.attr "a b" "1", cls "c", .attr "a b" "2"] #[]) "<br class=\"c\">" "void"
+  same (el "pre " #[] #[text "\nx"]) "<x-invalid>\nx</x-invalid>" "not pre"
+  checks := checks + 7
+  IO.println s!"  render, names ({checks} exact outputs): ok"
+
 /-! ## Subscriptions shared by several parts of an app -/
 inductive SMsg | urlA (u : String) | urlB (u : String) | tickA | tickB
 def subsProg : Program (Array String) SMsg where
@@ -407,10 +474,232 @@ def testEncoding : IO Unit := do
         fail s!"named writers differ from the reference (start {start}, step {step}, op {k}, name {nm.quote})"
   IO.println "  encoding primitives: ok"
 
+/-! ## The inline C against its specification, reference counts included
+
+The first loop of `testEncoding` appends constant strings. A constant is a persistent object, whose
+references the runtime does not count, so a wrong count in the C does not show there: with C that
+released the string once too often (the earlier C, compiled by Lean 4.36.0), that loop passed. Most
+runs then died in the named writers of `testEncoding`, whose strings are built at run time, with a
+segmentation fault and no message; the others got through `testEncoding` and failed a later test
+with a wrong DOM. Here every string and array is built at run time, and the checks read reference
+counts as well as bytes: after a call the string has the references it had before, the result has
+one, and a second holder of the array has the old bytes and the only reference to them. The inputs
+are chosen for both ways through the C: its own stores, in place, into an exclusive array with
+room; and the compiled Lean body (`pushU32Slow`, `appendUtf8Slow`) for an array that is full, held
+twice, or shared between threads (counted atomically, never exclusive for the C).
+
+What the test does not see:
+
+* Which of the two wrote an exclusive array with room. The C's stores and the Lean body both write
+  it in place, so C whose fast path is never taken passes. That is a slowdown, not a wrong result,
+  and `leanui-perf` (`tests/Perf.lean`) is where it shows.
+* The reference count of an exclusive array without room, in either direction. The array grows
+  into a new one, and nobody is left who could look at the old one. C that kept a reference to it
+  passes. C that released it once too often ends most runs with a segmentation fault and no
+  message, and passes in the others. (A reference kept to an array that is written in place, has a
+  second holder or is shared between threads does show in a count.)
+* The counts of objects shared between threads while the threads run. `isExclusiveUnsafe` is false
+  for every such object, so the threads part compares each result in bytes only, and reads the
+  count of the shared array and of the shared string once, when the threads have ended
+  (`countNow`): one reference to each must be left. -/
+
+/-- The specification of `appendUtf8`, compiled as ordinary Lean. -/
+def refAppendUtf8 (b : ByteArray) (s : String) : ByteArray := b ++ s.toUTF8
+
+-- The two reference functions are the definitions the kernel sees (what the C does, the runs check)
+example : @pushU32 = @refPushU32 := rfl
+example : @appendUtf8 = @refAppendUtf8 := rfl
+
+@[noinline] private unsafe def exclusiveImpl {α : Type} (a : @& α) : BaseIO Bool := pure (isExclusiveUnsafe a)
+/-- Whether `a` has exactly one reference at this point of the run (read without taking one). -/
+@[implemented_by exclusiveImpl] opaque exclusive {α : Type} (a : @& α) : BaseIO Bool
+
+@[noinline] private unsafe def addrNowImpl {α : Type} (a : @& α) : BaseIO USize := pure (ptrAddrUnsafe a)
+/-- The address of `a` at this point of the run (a pure `addrOf a` may be computed later, and the
+reference it then needs would make the write under test copy). -/
+@[implemented_by addrNowImpl] opaque addrNow {α : Type} (a : @& α) : BaseIO USize
+
+/-- The reference-count field of the object `a` as the runtime stores it (`lean.h`): `n` references
+are `n` for an object of one thread and `-n` for an object shared between threads, whose
+references are counted atomically. Test only: it is how the count of an object of the second kind
+can be read at all. -/
+@[extern c inline "((uint32_t)((lean_object *)#2)->m_rc)"]
+opaque countField {α : Type} (a : @& α) : Int32
+
+/-- `countField a` at this point of the run. -/
+@[noinline] def countNow {α : Type} (a : @& α) : BaseIO Int32 := pure (countField a)
+
+/-- The capacity of the byte array `a` as the runtime stores it (`lean_sarray_capacity` in
+`lean.h`). Test only: Lean has no function that returns it, and it is how bytes written past the
+end of an array are seen (the array then holds more bytes than it has room for). -/
+@[extern c inline "((size_t)lean_sarray_capacity(#1))"]
+opaque capacityField (a : @& ByteArray) : USize
+
+/-- `capacityField a` at this point of the run. -/
+@[noinline] def capacityNow (a : @& ByteArray) : BaseIO USize := pure (capacityField a)
+
+/-- Report a failed check and stop at once. An exception would first release what the failing
+function holds, and after a wrong reference count that can crash before the message is out. -/
+def failNow (what : String) : IO Unit := do
+  IO.eprintln s!"inline C: {what}"
+  IO.Process.exit 1
+
+/-- Characters of one to four UTF-8 bytes, NUL among them. -/
+def encChars : Array Char := #['a', 'Z', '0', ' ', '"', '\x00', 'é', 'ß', '→', '漢', '😀', '\n']
+
+/-- A string of `n` characters built at run time: a new object with one reference, also when it
+is empty (an action, so the compiler cannot make it a constant). -/
+@[noinline] def heapStr (n seed : Nat) : BaseIO String :=
+  pure (String.ofList ((List.range n).map fun i => encChars[(seed + i * 7) % encChars.size]!))
+
+/-- A new array of `n` bytes with room for `room` more, with one reference. -/
+@[noinline] def heapBuf (n room : Nat) : BaseIO ByteArray := do
+  let mut a := ByteArray.emptyWithCapacity (n + room)
+  for i in [0:n] do a := a.push (i * 37 + 11).toUInt8
+  return a
+
+/-- What to say when a result holds more bytes than its capacity: the C wrote past the end of an
+array without room (its capacity test is missing or off by one). -/
+def pastCapacity : String := "the result holds more bytes than its capacity (bytes were written past its end)"
+
+/-- What to say when an exclusive array with room did not come back at its own address. Nothing is
+asked of the address of an array without room. The runtime grows it into a new block, but that
+block can be the one the array had: `pushU32Slow` grows an empty array without room twice (to 2
+bytes, then to 6), the first step frees the old block, and the allocator may hand it out again for
+the second (seen with Lean 4.34.0; not seen with 4.35.0 to 4.37.0-rc1). -/
+def notInPlace : String := "an exclusive array with room was not written in place"
+
+/-- One `pushU32` on an array of `n` bytes with room for `room` more, exclusive or `shared` (held a
+second time): the bytes, and the reference counts afterwards. -/
+def checkPush (n room : Nat) (shared : Bool) : IO Unit := do
+  let fail (what : String) : IO Unit :=
+    failNow s!"pushU32 on {n} bytes with room for {room}{if shared then " (held twice)" else ""}: {what}"
+  let x : UInt32 := 0x80c0ffee + n.toUInt32
+  let want := refPushU32 (← heapBuf n room) x
+  let buf ← heapBuf n room
+  let addr ← addrNow buf
+  let kept := if shared then some buf else none
+  unless (← exclusive buf) == !shared do fail "test setup: the array's reference count"
+  let out := pushU32 buf x
+  let outAddr ← addrNow out
+  unless out == want do fail s!"{out.size} bytes that differ from the specification's {want.size}"
+  unless (← exclusive out) do fail "the result is not exclusive"
+  unless out.size ≤ (← capacityNow out).toNat do fail pastCapacity
+  if !shared && room ≥ 4 && outAddr != addr then fail notInPlace
+  if let some old := kept then
+    -- `kept` is given up here, so `old` is the only reference unless the call kept the one it was given
+    unless old == (← heapBuf n room) do fail "the bytes of the array's other holder changed"
+    unless (← exclusive old) do fail "the reference given to the call was not released"
+
+/-- One `appendUtf8` of a string of `k` characters, held once or `twice`, to such an array. -/
+def checkAppend (n room k : Nat) (shared twice : Bool) : IO Unit := do
+  let fail (what : String) : IO Unit :=
+    failNow (s!"appendUtf8 of a {k}-character string{if twice then " (held twice)" else ""} to {n} bytes " ++
+      s!"with room for {room}{if shared then " (held twice)" else ""}: {what}")
+  let s ← heapStr k (n + room)
+  let want := refAppendUtf8 (← heapBuf n room) s
+  let buf ← heapBuf n room
+  let addr ← addrNow buf
+  let kept := if shared then some buf else none
+  let twin := if twice then some s else none
+  unless (← exclusive buf) == !shared && (← exclusive s) == !twice do fail "test setup: a reference count"
+  let out := appendUtf8 buf s
+  let outAddr ← addrNow out
+  unless out == want do fail s!"{out.size} bytes that differ from the specification's {want.size}"
+  unless (← exclusive out) do fail "the result is not exclusive"
+  unless out.size ≤ (← capacityNow out).toNat do fail pastCapacity
+  if !shared && room ≥ s.utf8ByteSize && outAddr != addr then fail notInPlace
+  if let some old := kept then
+    unless old == (← heapBuf n room) do fail "the bytes of the array's other holder changed"
+    unless (← exclusive old) do fail "the reference given to the call was not released"
+  -- the call borrows the string: it has the references it had (with two holders, a release too
+  -- many shows here without the string being freed), and one once its second holder lets go
+  unless (← exclusive s) == !twice do
+    fail (if twice then "the string lost a reference: two are held" else "the string's reference count changed")
+  if let some t := twin then
+    unless t == s do fail "the string's second holder has another string"
+  unless (← exclusive s) do fail "a reference to the string was kept"
+  unless s == (← heapStr k (n + room)) do fail "the string changed"
+
+def testInlineC : IO Unit := do
+  let fail := failNow
+  -- every path, one call at a time: room 0 to 3 is too little for a word, 4 just enough. A string
+  -- is held twice first: a release too many then leaves it alive, and the check reports it
+  for n in [0, 1, 37, 4096] do
+    for room in [0, 1, 3, 4, 5, 64, 100000] do
+      for shared in [false, true] do
+        checkPush n room shared
+        for k in [0, 1, 2, 5, 40, 5000] do
+          for twice in [true, false] do checkAppend n room k shared twice
+  for shared in [false, true] do
+    for twice in [true, false] do
+      checkAppend 4096 0 70000 shared twice; checkAppend 0 400000 70000 shared twice
+  -- random writes to one array, as an update makes them: now and then a second holder of the array
+  -- appears or goes; a string is appended once or twice, or held twice
+  let mut rng : Rng := ⟨20261130⟩
+  for run in [0:2000] do
+    let (r1, n) := rng.below 40; let (r2, slack) := r1.below 3; let (r3, few) := r2.below 8; rng := r3
+    let room := if slack == 0 then 0 else if slack == 1 then few else 4096
+    let mut a ← heapBuf n room
+    let mut ref ← heapBuf n room
+    let mut held : Array (ByteArray × ByteArray) := #[]
+    for step in [0:30] do
+      let (r1, share) := rng.below 4; let (r2, kind) := r1.below 4; let (r3, x) := r2.below 0x7fffffff; rng := r3
+      if share == 0 then held := held.push (a, ref)
+      if share == 1 then held := #[]
+      if kind == 0 then
+        let w := (x * 2654435761 % 4294967296).toUInt32
+        a := pushU32 a w
+        ref := refPushU32 ref w
+      else
+        let s ← heapStr (if x % 16 == 0 then x % 600 else x % 24) x
+        let twin := if kind == 3 then some s else none
+        a := appendUtf8 a s
+        ref := refAppendUtf8 ref s
+        if kind == 2 then
+          a := appendUtf8 a s
+          ref := refAppendUtf8 ref s
+        unless (← exclusive s) == (kind != 3) do fail s!"run {run}, step {step}: the string's reference count changed"
+        if let some t := twin then
+          unless t == s do fail s!"run {run}, step {step}: the string's second holder has another string"
+      if a != ref then fail s!"run {run}, step {step}: {a.size} bytes that differ from the specification's {ref.size}"
+    for (x, y) in held do
+      if x != y then fail s!"run {run}: an array with a second holder changed"
+  -- an array and a string that several threads hold
+  let arr ← heapBuf 37 4096
+  let str ← heapStr 300 5
+  let tasks ← (List.range 4).mapM fun t => IO.asTask (prio := .dedicated) do
+    let mut bad := 0
+    for i in [0:2000] do
+      let x := (t * 1000003 + i).toUInt32
+      if pushU32 arr x != refPushU32 arr x then bad := bad + 1
+      if appendUtf8 arr str != refAppendUtf8 arr str then bad := bad + 1
+      -- this thread's own array, with room and without, and the shared string
+      let room := if i % 2 == 0 then 2048 else 0
+      if appendUtf8 (← heapBuf (i % 50) room) str != refAppendUtf8 (← heapBuf (i % 50) room) str then bad := bad + 1
+    return bad
+  for t in tasks do
+    match t.get with
+    | .ok bad => if bad != 0 then fail s!"{bad} results on objects shared between threads differ from the specification"
+    | .error e => fail s!"a thread failed: {e}"
+  -- The threads have ended and given up what they held (the runtime releases a task's closure
+  -- before it sets the task's result), so one reference to each object is left, this function's:
+  -- the count field reads -1. A call that released the string without taking a reference first,
+  -- or kept a reference to the string or to the array, shows here
+  let (strCount, arrCount) := (← countNow str, ← countNow arr)
+  unless strCount == -1 do
+    fail s!"the string shared between threads does not have exactly one reference left (count field {strCount}, want -1)"
+  unless arrCount == -1 do
+    fail s!"the array shared between threads does not have exactly one reference left (count field {arrCount}, want -1)"
+  unless arr == (← heapBuf 37 4096) && str == (← heapStr 300 5) do fail "an object shared between threads changed"
+  IO.println "  inline C against its specification (bytes and reference counts): ok"
+
 def main : IO UInt32 := do
   IO.println "leanui tests"
+  testInlineC
   testEncoding
   testRender
+  testRenderNames
   testPlanner 20000
   testCounter
   testLazy

@@ -13,7 +13,8 @@ Theorems about `LeanUI.Sync.Proto`, the format both the tab and the sequencer us
 * `Proto.decodeJoin_encodeJoin`, `Proto.decodeRequest_encodeRequest`,
   `Proto.decodeReply_encodeReply`: **for every join reply, every request and every reply,
   whatever text its messages hold, decoding the encoding gives it back.** In particular a message
-  with a line break stays one message.
+  with a line break stays one message, and a reply says `more` after the round trip exactly if
+  it did before.
 * `Proto.request_ops_prefix`: the ops of the request a tab builds are a prefix of the tab's
   `Client.outbox`: its own id, its oldest pending messages, numbered from `acked`.
 * `Proto.request_fits`: that request carries at most `maxMsgs` messages and at most `maxMsgBytes`
@@ -166,18 +167,29 @@ theorem mapM_decodeEntry (es : List (Nat × String)) :
     rw [List.map_cons, List.mapM_cons, ih]
     simp [decodeEntry, unescape_escape]
 
-/-- **A reply comes back as it was**, whatever text its entries hold: the same entries, each with
-its sender, as many as there were and in the same order. -/
+/-- `more` as it is written is a field, and is read back as it was. -/
+theorem more_field (b : Bool) : Field (if b then "1" else "0") := by
+  cases b <;> exact ⟨by decide, by decide⟩
+
+theorem decodeMore_encode (b : Bool) : decodeMore (if b then "1" else "0") = some b := by
+  cases b <;> rfl
+
+/-- **A reply comes back as it was**, whatever text its entries hold: the same epoch, start and
+`more`, and the same entries, each with its sender, as many as there were and in the same
+order. -/
 theorem decodeReply_encodeReply (r : Reply) : decodeReply (encodeReply r) = some r := by
   unfold decodeReply encodeReply
   rw [decodeRows_encodeRows _ (by simp)]
-  · simp only [toNat?_toString, mapM_decodeEntry, Option.bind_eq_bind, Option.bind_some]
+  · simp only [toNat?_toString, decodeMore_encode, mapM_decodeEntry, Option.bind_eq_bind, Option.bind_some]
   · intro row hrow
     simp only [List.mem_cons, List.mem_map] at hrow
     rcases hrow with rfl | ⟨e, _, rfl⟩
     · refine ⟨by simp, fun f hf => ?_⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl <;> exact nat_field _
+      rcases hf with rfl | rfl | rfl
+      · exact nat_field _
+      · exact nat_field _
+      · exact more_field _
     · refine ⟨by simp, fun f hf => ?_⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
       rcases hf with rfl | rfl

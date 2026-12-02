@@ -296,7 +296,7 @@ all under the same axiom check as above:
 | `LeanUI/Proofs/Sync.lean` | a model of the whole system (one log, clients, any schedule of events): every screen is a replay; agreement when caught up with nothing pending; what the log holds of a client's messages |
 | `LeanUI/Proofs/SyncSequencer.lean` | the sequencer a server runs does what the model's does |
 | `LeanUI/Proofs/SyncProto.lean` | the text format: decoding gives back what was encoded, whatever the text |
-| `LeanUI/Proofs/SyncRoom.lean` | the pure functions a server applies: what is refused changes nothing, what is admitted does what the model does, the secret, what the functions answer at each limit, and that a room stays within its limits |
+| `LeanUI/Proofs/SyncRoom.lean` | the pure functions a server applies: what is refused changes nothing, what is admitted does what the model does, when a reply says that the log goes on, the secret, what the functions answer at each limit, and that a room stays within its limits |
 | `LeanUI/Proofs/SyncApp.lean` | the real `Program` of a shared app, after every list of its messages: the shared state it hands to its view is a replay, whatever the server and the network do |
 
 [docs/SYNC.md](SYNC.md), section 5, summarizes each theorem, and separates what is proved about

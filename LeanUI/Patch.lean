@@ -77,11 +77,18 @@ below are the hot path of every update. Their Lean bodies are the specification 
 and proofs see); compiled code uses the C expression in `extern c inline` instead, which the Lean
 compiler pastes at each call site, natively and in wasm alike (no C file, no build step). When the
 array is exclusive and has room (almost always: capacity doubles as it grows), the C stores the
-bytes and bumps the size, with no call at all; otherwise it runs what the Lean body compiles to
-(`lean_byte_array_push`; `lean_string_to_utf8` and `lean_byte_array_copy_slice`), which copies or
-grows the array. Byte stores keep the layout little-endian on any host (the C compiler merges them
-into one store). The snippets are GNU statement expressions (`({ … })`), which clang (`leanc`,
-`emcc`) and GCC accept.
+bytes and bumps the size, with no call at all; otherwise it calls the Lean body, compiled as an
+ordinary function with a C name (`pushU32Slow`, `appendUtf8Slow`), which copies or grows the
+array. Byte stores keep the layout little-endian on any host (the C compiler merges them into one
+store). The snippets are GNU statement expressions (`({ … })`), which clang (`leanc`, `emcc`) and
+GCC accept.
+
+The rule for the C (`docs/TOOLCHAIN.md`, "Inline C"): it reads bytes, and it writes the bytes of an
+array it has just found exclusive. Apart from `lean.h`'s inline accessors and `lean_inc`, it calls
+nothing of the Lean runtime: what a Lean body compiles to changes between Lean releases, and so
+does whether a runtime function borrows or consumes an argument (`lean_string_to_utf8` borrowed
+its string up to Lean 4.35 and consumes it from 4.36). A function with `@[export]` owns all its
+arguments.
 
 The interpreter has no code of its own for an inline C extern, so code that writes a `Buf`
 (mounting, diffing, `LeanUI.Testing`) needs the compiled LeanUI library. Executables and wasm
@@ -98,6 +105,14 @@ Views and `Html.render` do not touch a `Buf` and stay interpretable without it.
 Both are `expose`d: lean-vir (`vir/`), which interprets everything, runs their Lean bodies, and
 it needs to see them from other modules. -/
 
+/-- `pushU32`'s Lean body as a compiled function with a C name: what the inline C below calls when
+the array is shared or full. An exported function owns its arguments (the compiler rejects `@&` on
+one and infers no borrowing for it; seen in Lean 4.34 to 4.37-rc1), so the C hands over its
+reference to `b` and owns the result, whichever runtime functions the body compiles to. -/
+@[export leanui_push_u32_slow, noinline]
+def pushU32Slow (b : ByteArray) (x : UInt32) : ByteArray :=
+  b |>.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
+
 /-- Append a little-endian `u32`. -/
 @[extern c inline "({ lean_object *a_ = #1; uint32_t x_ = #2; size_t n_ = lean_sarray_size(a_); \
   if (LEAN_LIKELY(lean_is_exclusive(a_) && lean_sarray_capacity(a_) - n_ >= 4)) { \
@@ -105,11 +120,17 @@ it needs to see them from other modules. -/
     p_[0] = (uint8_t)x_; p_[1] = (uint8_t)(x_ >> 8); p_[2] = (uint8_t)(x_ >> 16); p_[3] = (uint8_t)(x_ >> 24); \
     lean_to_sarray(a_)->m_size = n_ + 4; \
   } else { \
-    a_ = lean_byte_array_push(a_, (uint8_t)x_); a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 8)); \
-    a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 16)); a_ = lean_byte_array_push(a_, (uint8_t)(x_ >> 24)); \
+    extern lean_object *leanui_push_u32_slow(lean_object *, uint32_t); \
+    a_ = leanui_push_u32_slow(a_, x_); \
   } a_; })", expose]
 def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
   b |>.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
+
+/-- `appendUtf8`'s Lean body as a compiled function with a C name (see `pushU32Slow`). It owns
+both arguments, while `appendUtf8` only borrows `s`: the inline C below takes a reference of its
+own (`lean_inc`) for this function to consume, and the caller's is left as it was. -/
+@[export leanui_append_utf8_slow, noinline]
+def appendUtf8Slow (b : ByteArray) (s : String) : ByteArray := b ++ s.toUTF8
 
 /-- Append a string's UTF-8 bytes: `b ++ s.toUTF8`, but copied straight from the string object
 (one `memcpy`, no intermediate `ByteArray`). -/
@@ -118,12 +139,15 @@ def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
   if (LEAN_LIKELY(lean_is_exclusive(a_) && lean_sarray_capacity(a_) - n_ >= k_)) { \
     __builtin_memcpy(lean_sarray_cptr(a_) + n_, lean_string_cstr(s_), k_); lean_to_sarray(a_)->m_size = n_ + k_; \
   } else { \
-    extern lean_object *lean_string_to_utf8(lean_object *); \
-    extern lean_object *lean_byte_array_copy_slice(lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, uint8_t); \
-    lean_object *t_ = lean_string_to_utf8(s_); \
-    a_ = lean_byte_array_copy_slice(t_, lean_box(0), a_, lean_box(n_), lean_box(k_), 0); lean_dec_ref(t_); \
+    extern lean_object *leanui_append_utf8_slow(lean_object *, lean_object *); \
+    lean_inc(s_); a_ = leanui_append_utf8_slow(a_, s_); \
   } a_; })", expose]
 def appendUtf8 (b : ByteArray) (s : @& String) : ByteArray := b ++ s.toUTF8
+
+-- What the C falls back to is the specification itself: the same body, which the kernel checks
+-- here. That the C's own stores write the same bytes is tested, not proved (`tests/Main.lean`).
+example : @pushU32Slow = @pushU32 := rfl
+example : @appendUtf8Slow = @appendUtf8 := rfl
 
 /-- A command buffer under construction, plus the session's interned names. -/
 structure Buf where

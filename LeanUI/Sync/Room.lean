@@ -12,7 +12,7 @@ from a state to the new state and an answer.
 * `Room.sync`: a sync request, from its body. First the gate (`Room.admit`): small enough, a
   request, for this epoch, with the secret of its id. Then the work (`Room.accept`): submit the
   request's ops to the sequencer, all under the request's own id, and answer with a slice of the
-  log.
+  log, and with whether the log goes on beyond that slice.
 
 `Room.Req` names the two, and `Room.step` applies one. `LeanUI.Server.Sync` is the HTTP route
 around `Room.step`: it reads the body, applies the step to the state atomically, and writes the
@@ -31,8 +31,9 @@ Nothing is kept: when the process ends, or the room starts over, the log is gone
 
 * a body over `maxBytes`, or with more than `maxMsgs` messages, or with more than `maxMsgBytes`
   bytes of messages: refused. So no log entry is longer than `maxMsgBytes`;
-* a reply carries at most `maxReply` entries: a tab that is further behind gets the next ones
-  with its next request;
+* a reply carries at most `maxReply` entries, and says whether the log goes on beyond them
+  (`more`): a tab that is further behind gets the next ones with its next request, which it
+  sends at once;
 * after `maxIds` ids, the next `join` starts the room over, under the next epoch;
 * a request that would make the log longer than `maxLog` starts the room over instead, and is
   told that its epoch is gone.
@@ -45,10 +46,11 @@ A room that starts over drops its log and its ids, so every tab of the old epoch
 Anyone can bring that about, by joining `maxIds` times or by filling the log.
 
 `LeanUI.Proofs.SyncRoom` proves what these functions do: a request that is not admitted changes
-nothing; an admitted one does what the model sequencer does; for as long as an epoch lasts, a
-request without the secret of an id leaves the entries under that id as they are (it can still
-start the room over, which drops every entry); what the functions answer at each limit; and that
-a room stays within its limits, the length of its entries included.
+nothing; an admitted one does what the model sequencer does, and its reply says `more` exactly
+when the log goes on beyond it; for as long as an epoch lasts, a request without the secret of
+an id leaves the entries under that id as they are (it can still start the room over, which
+drops every entry); what the functions answer at each limit; and that a room stays within its
+limits, the length of its entries included.
 -/
 @[expose] public section
 namespace LeanUI.Sync
@@ -145,12 +147,14 @@ def admit (lim : Limits) (st : Room) (body : String) : Except Answer Proto.Reque
       else .ok q
 
 /-- An admitted request: its ops are submitted to the sequencer, in order, and the answer is the
-log from where the tab is, at most `maxReply` entries of it. If the ops would make the log longer
-than `maxLog`, none is submitted and the room starts over. -/
+log from where the tab is, at most `maxReply` entries of it, and whether the log goes on beyond
+them (`more`): both taken from the log after the request's own messages were appended. If the
+ops would make the log longer than `maxLog`, none is submitted and the room starts over. -/
 def accept (lim : Limits) (st : Room) (q : Proto.Request) : Room × Answer :=
   let seq := q.ops.foldl Sequencer.submit st.seq
   if lim.maxLog < seq.log.size then (st.startOver, .gone)
-  else ({ st with seq }, .entries { epoch := st.epoch, start := q.start, entries := seq.slice q.start lim.maxReply })
+  else ({ st with seq }, .entries { epoch := st.epoch, start := q.start, more := q.start + lim.maxReply < seq.log.size,
+                                    entries := seq.slice q.start lim.maxReply })
 
 /-- A sync request, from its body. -/
 def sync (lim : Limits) (st : Room) (body : String) : Room × Answer :=
