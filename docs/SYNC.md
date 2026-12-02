@@ -654,6 +654,40 @@ Not tested there: more than a few tabs; a network that fails (the test's network
 `leanui-sync-tests` simulates faults); a reply that arrives after its tab was switched offline
 (`leanui-sync-tests` checks that the program drops it); the page behind the Worker.
 
-**What the page costs a server.** Each open tab is one request a second, and a few more while
-changes are made, until it has had no input for three minutes (section 4). The log is in the
-server's memory: `docs/DEPLOY.md` says what that means for the site's container.
+**What the page costs a server** is what section 4 says of every shared app: one request a
+second from each open tab, at most one more for each change its own visitor makes, and none for
+the changes it only receives unless more than a reply of them (500) lie ahead of it, until the
+tab has had no input for three minutes. Counted on the page itself, in Chromium against
+`leanui-site` on one machine, each tab in a browser context of its own (where no range is
+given, the count was the same in every run):
+
+* a tab nobody used made a `join` request, a `sync` request right after its reply, and then 30
+  `sync` requests in 30 s (three runs);
+* of three tabs, the one whose visitor clicked every two seconds for 60 s made at most 90
+  requests in those 60 s, and each of the other two 60 in every run. At most: one per tick and
+  one with each of the 30 clicks, less one each time a click and a tick fell within a round
+  trip of each other, because a tab waits for one request at a time (the change then goes out
+  with the tick's request, or the tick asks nothing). It was 90 in nine of fourteen runs, 88
+  or 89 in four, and 66 in one, whose clicks kept falling at the moment of a tick;
+* a tab left alone made its 180th and last `sync` request 179 s after it had joined, said a
+  second later that it had stopped asking, and made no request in the next 30 s; one click
+  then, on "Resume" or on "Take a seat", was one request at once and one a second after it (two
+  tabs in each of two runs);
+* a tab that was switched off made no request while it was off; switched back on, it made one
+  at once, which carried the three changes made meanwhile, and with 500 changes waiting three
+  in a row, with 200, 200 and 100 of them (two runs);
+* a tab that opened on a log of 2,000 entries made four `sync` requests in a row: three replies
+  of 500 entries said that the log goes on and the fourth that it ends, and the next request
+  was the next tick's (two runs; on a full log of 10,000 entries, one run: 20 in a row).
+
+**How late a change shows**, between two such tabs on that machine (CI machine, to be
+re-measured on the reference Mac; no network in between): of 800 clicks at random moments in
+one tab (eight rounds of 100), the other tab showed 796 within 1.01 s (the rounds' medians:
+0.60 to 0.66 s) and four after 1.21 to 1.23 s. Five of the rounds recorded the clicking tab's
+own requests: there the two slow clicks fell 3 and 5 ms after a request of their own tab had
+started, and went out with its next request, a second later; the other 498 were sent at once.
+48 clicks made at such a moment on purpose showed in the other tab after 1.04 to 1.71 s: a
+second, and the time by which the other tab's timer ran behind (six pairs of tabs).
+
+The log is in the server's memory: `docs/DEPLOY.md` says what that means for the site's
+container, and what the page can cost it at worst.
