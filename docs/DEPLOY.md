@@ -99,19 +99,19 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   that its sheet is gone, and asks for a reload, when its next request is answered: at its next
   tick while it is asking, and only after its visitor's next input once it has stopped asking,
   as every tab has before the container sleeps. Every open tab sends one request a second,
-  whether anything changed or not, and stops after three minutes without input, until its
-  visitor resumes it. Beyond that it sends two requests when it opens, one when it is resumed
-  or switched back online, and at most one for each change its own visitor makes. Once it has
-  joined, a request follows a reply at once only when the reply brought the tab new entries and
-  either says that the log goes on (a reply carries 500 entries at most) or leaves the tab
-  changes to send. So the changes a tab only receives cost it no request, unless more than 500
-  lie ahead of it: a tab that opens on a longer log reads it in requests back to back
-  (`docs/SYNC.md`, section 4, "No request in a loop"; counted on the page in section 6). Each
-  request is also a request to the Worker and to the Durable Object. The container library
-  renews the sleep timer with every request it forwards (`containerFetch` of
-  `@cloudflare/containers` 0.3.7, by reading), so the container stays awake while a tab is
-  asking: it can sleep 15 minutes after the last request, which is about 18 minutes after the
-  last input in the last open tab.
+  whether anything changed or not (none while its visitor has switched it offline), and stops
+  after three minutes without input, until its visitor resumes it. Beyond that it sends two
+  requests when it opens, and at most one each time its visitor makes a change, resumes it or
+  switches it back online. Once it has joined, a request follows a reply at once only when the
+  reply brought the tab new entries and either says that the log goes on (a reply carries 500
+  entries at most) or leaves the tab changes to send. So the changes a tab only receives cost
+  it no request, unless more than 500 lie ahead of it: a tab that opens on a longer log reads
+  it in requests back to back (`docs/SYNC.md`, section 4, "No request in a loop"; counted on
+  the page in section 6). Each request is also a request to the Worker and to the Durable
+  Object. The container library renews the sleep timer with every request it forwards
+  (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the container stays
+  awake while a tab is asking: it can sleep 15 minutes after the last request, which is about
+  18 minutes after the last input in the last open tab.
 
   What a request costs the server, and how many tabs that ask once a second use up a quarter
   of a core at that cost, is in `docs/SYNC.md`, section 4. It was measured on another machine,
