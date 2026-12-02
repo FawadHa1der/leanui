@@ -602,8 +602,8 @@ try {
   // a reload joins the new sheet, as the sentence says
   await A.page.reload();
   await joined(A);
-  const again2 = await see(A, "reloaded");
-  check("a reload joins the new, empty sheet as a new visitor", again2.sheet.flat().length === 0 && A.id !== fresh.id && again2.online === true, again2.me);
+  const reloaded = await see(A, "reloaded");
+  check("a reload joins the new, empty sheet as a new visitor", reloaded.sheet.flat().length === 0 && A.id !== fresh.id && reloaded.online === true, reloaded.me);
 
   // ---- the limits the page names, which are the room's defaults (LeanUI.Sync.Limits). A log takes
   // 10,000 entries: the next one is refused and starts the sheet over, and the tab that had joined

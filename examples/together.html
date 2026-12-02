@@ -9,7 +9,9 @@
      answers the app's `join` and `sync` requests there. The style is inline: tools/build-app.sh
      copies this page, and only this page, next to the app. The colours are the site's
      (examples/site/site.css). tests/browser/together.mjs checks that every file this page links to
-     in the repository exists and holds the names quoted with the link. -->
+     in the repository exists and holds the names quoted with the link. The app's view relies on
+     this stylesheet for one thing (examples/Together.lean, `view`): no control moves when it is
+     clicked. -->
 <style>
   :root {
     --bg: #fbfbfd; --surface: #ffffff; --ink: #17181c; --muted: #5d6270; --line: #e4e6eb;
@@ -104,7 +106,7 @@
   <p class="lead">
     A sign-up sheet that everybody who has this page open shares. Take a seat in a shift, leave it,
     or clear the sheet. Open the page in a second tab or on another device: each tab asks the
-    server once a second, so what one tab does shows in the others about a second later.
+    server once a second, so what one tab does shows in the others within about a second.
   </p>
   <p class="lead">
     There are no names and no login. A visitor is a tab: the server gives each tab a number when
@@ -122,25 +124,22 @@
     <h3>Proved about this program, whatever the server and the network do</h3>
     <ul>
       <li>
-        The sheet a tab shows is always what the sheet's rules give when they are replayed, from
-        the empty sheet, over some list of entries (who, what).
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncApp.lean"><code>Shared.shown_is_run</code></a></span>
+        The sheet a tab shows is always the sheet's rules replayed, from the empty sheet, over
+        some list of entries (who, what). So no shift ever shows more visitors than it has seats,
+        and no visitor shows in two seats.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncApp.lean"><code>Shared.shown_is_run</code></a>,
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>program_ok</code>, <code>page_seats_le</code>, <code>page_one_seat</code></a></span>
       </li>
       <li>
-        So no shift ever shows more visitors than it has seats, and no visitor shows in two seats.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>program_ok</code>, <code>page_seats_le</code>, <code>page_one_seat</code></a></span>
-      </li>
-      <li>
-        “Take a seat” is enabled only where this tab's sheet has a free seat and you hold none, and
-        “Leave” only where you hold a seat.
+        “Take a seat” is enabled only where this tab's sheet has a free seat and you hold none;
+        “Leave”, only where you hold a seat.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>page_take</code>, <code>page_leave</code></a></span>
       </li>
     </ul>
     <p>
-      These hold after every list of the program's messages: clicks, timer ticks, and responses of
-      any status with any body. They are about the values the page's view is given to draw, and
-      the view draws the sheet from those values only. That a browser draws them is tested, not
-      proved, and nothing here says what another tab shows.
+      Both hold after every list of the program's messages: clicks, timer ticks, responses of any
+      status with any body. They are about the values the page's view is given to draw. That the
+      page a browser builds from them, its DOM, holds those values is tested, not proved.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>view_reads</code></a>,
       <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, sections 5 and 6</span>
     </p>
@@ -149,8 +148,10 @@
     <p>
       The model has one log, which only grows and is never lost; every reply is a slice of it, and
       everybody runs the same rules. Clicks, deliveries and replies come in any order: late,
-      repeated, stale or never.
-      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean">LeanUI/Proofs/Sync.lean</a></span>
+      repeated, stale or never. No theorem says that this page's tabs, its server and the network
+      between them behave like the model.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean">LeanUI/Proofs/Sync.lean</a>,
+      <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
     </p>
     <ul>
       <li>
@@ -160,49 +161,30 @@
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.log_once_in_order</code></a></span>
       </li>
       <li>
-        Under the same condition, nothing is lost or doubled on a tab's own screen: its changes in
-        the log it has read, followed by the ones not confirmed yet, are exactly what its visitor
-        did, in order. This does not say that an unconfirmed change is ever delivered.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.nothing_lost</code></a></span>
-      </li>
-      <li>
         Two tabs that have both read the whole log and have nothing unconfirmed show the same
         sheet: the replay of the log.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.agree</code></a></span>
       </li>
-      <li>
-        When this page says that your request left you without the seat, the three reasons it
-        names are all there are. This is proved about the sheet's rules, for a log in which that
-        request is the last entry under your number.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_missed</code></a></span>
-      </li>
     </ul>
-    <p>
-      No theorem says that this page's tabs, its server and the network between them behave like
-      the model.
-      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
-    </p>
 
     <h3>Tested</h3>
     <ul>
       <li>
         In Chromium and Firefox, with tabs in separate browser contexts against
-        <code>leanui-site</code>, the server of this site, on the machine that runs the tests.
-        Every time the test looks at a tab, it reads the sheet from the page: no shift has more
-        visitors than seats, nobody is in two seats, the tab's own seat is marked, and every
-        button and sentence is as that sheet and the tab's own clicks require. Whenever all tabs
-        are online, have read the whole log and have nothing unconfirmed, they show the same
-        sheet: the log replayed by the same rules written a second time, in JavaScript. A tab
-        that joins at the end shows it too. When two tabs ask for the last seat of a shift, one
-        gets it and the other is told. A clear empties every tab's sheet. After a restart of the
-        server every tab says that its sheet is gone.
+        <code>leanui-site</code>, the server of this site. Every time the test looks at a tab, the
+        sheet in the page's DOM has no shift over its seats and nobody in two seats, and the
+        buttons and the sentences that come and go are as that sheet and the tab's own clicks
+        require. Each time the test has waited until all tabs are online, have read the whole log
+        and have nothing unconfirmed, they show the same sheet: the log replayed by the same
+        rules written a second time, in JavaScript. Of two tabs that ask for the last seat of a
+        shift, one gets it and the other is told. A clear empties every tab's sheet. After a
+        restart of the server every tab says that its sheet is gone.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
       </li>
       <li>
-        The same program against the server's functions, over a simulated network that delays,
-        reorders, fails, repeats and hangs: after a spell of fair delivery every tab has caught up
-        and shows the replay of the log, with everything its visitor did in the log once and in
-        order.
+        The same program over a simulated network that delays, reorders, fails, repeats and
+        hangs: after a spell of fair delivery every tab has caught up and shows the replay of the
+        log.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a></span>
       </li>
     </ul>
@@ -216,29 +198,20 @@
       </li>
       <li>
         <b>That the sheet lasts.</b> It is in the server's memory, and is gone when the server
-        restarts or sleeps. As deployed, this site's server sleeps after fifteen minutes without
-        requests and restarts with every update of the site. The sheet also starts over, empty,
-        when its log is full (10,000 entries) or after its 1,000th visitor, and every page load is
-        a visitor.
+        restarts or sleeps: on this site, with every update and after fifteen minutes without
+        requests. It also starts over when its log is full (10,000 entries) or after its 1,000th
+        visitor, and every page load is a visitor.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Server/Sync.lean">LeanUI/Server/Sync.lean</a>,
-        <a href="https://github.com/FawadHa1der/leanui/blob/main/deploy/cloudflare/src/worker.js"><code>sleepAfter</code></a>,
-        <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncRoom.lean"><code>Room.accept_log_full</code>, <code>Room.join_full</code></a></span>
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/DEPLOY.md">docs/DEPLOY.md</a>, “Sleep” and “Updates”,
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/Room.lean"><code>Limits</code></a>; the restart and the two limits
+        are in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
       </li>
       <li>
         <b>That you got the seat you asked for.</b> A request does nothing if its shift is full,
         or if you already hold a seat, when it reaches the log; and anyone can clear the sheet.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_full_noop</code>, <code>take_seated_noop</code>, <code>step_clear</code></a></span>
-      </li>
-      <li>
-        <b>Who a visitor is.</b> A visitor is a tab, not a person, and there is no login: anyone
-        can join, take a seat and clear the sheet.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 3</span>
-      </li>
-      <li>
-        <b>The parts in between.</b> The server's route and HTTP, the Worker in front of the
-        server, the browser, and the runtime that runs the program and draws what its view
-        returns.
-        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, “Trusted, or outside”</span>
+        That there is no other way to miss the seat is proved about the sheet's rules, as long as
+        the request is your last entry in the log.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_full_noop</code>, <code>take_seated_noop</code>, <code>step_clear</code>, <code>take_missed</code></a></span>
       </li>
     </ul>
 
@@ -247,7 +220,7 @@
       Every open tab asks the server once a second, whether anything changed or not. Beyond
       that it asks twice when it opens, once when its visitor resumes it or switches it back
       online, and up to twice for each change it sends or receives. A tab stops asking after
-      three minutes without input, until its next input.
+      three minutes without input, until its visitor resumes it.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
       tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a> and, with the page's clock run
       forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>

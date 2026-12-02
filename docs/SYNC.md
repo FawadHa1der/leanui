@@ -486,8 +486,9 @@ message is in the log once, in its tab's order), and a join and a sync over `Std
 in-memory transport.
 
 Of what Together's view renders, `leanui-sync-tests` looks at two things: that it says so when
-the log is lost, and that every button is disabled then and while the queue is full. The page
-as a whole is tested in browsers: `tests/browser/together.mjs` (section 6).
+the log is lost, and that every button that sends a shared message is disabled then and while
+the queue is full. The page as a whole is tested in browsers: `tests/browser/together.mjs`
+(section 6).
 
 ### Trusted, or outside
 
@@ -540,66 +541,35 @@ can be.
 
 **What the view decides** is in three pure functions, and the view reads the sheet through the
 last two only (`view_reads`): `canSend` (the tab has joined, its log is not lost and its queue
-has room; otherwise the program drops what a button sends, so every button is disabled), `row`
-(of one shift: who holds its seats, how many it has, whether this visitor holds one, whether
-"Take a seat" and "Leave" are enabled) and `missed`. That `canSend` is the program's own rule is
-tested, not proved.
+has room; otherwise the program drops what a button sends, so every button that sends a shared
+message is disabled), `row` (of one shift: who holds its seats, how many it has, whether this
+visitor holds one, whether "Take a seat" and "Leave" are enabled) and `missed`. That `canSend` is
+the program's own rule is tested, not proved.
 
-**Proved** (`examples/TogetherProofs.lean`, under the same axiom check as section 5). `shownRow
-flags msgs k` is `row` of the status and the sheet the program hands to its view after `init
-flags` and the messages `msgs`: what the view is given to draw of shift `k`.
+**Proved** about those values: seven theorems in `examples/TogetherProofs.lean`, under the same
+axiom check as section 5. `docs/PROOFS.md`, section 7, says what each states. What they cover is
+the values the view is given to draw. The four `page_` theorems are about them after every list
+of the program's messages (clicks, ticks, responses of any status and any body); `view_reads` and
+`missed_spec` hold for every sheet and every status. None is about the DOM: that the DOM a
+browser builds holds those values is what the browser test checks. `page_take` is about the tab's
+own sheet; the log may hold something else by the time the request reaches it. And `take_missed`
+is about the step: that a tab's request is in the log it has replayed once nothing of the tab is
+pending is `Sys.nothing_lost`, in the model with one honest log.
 
-| Theorem | Statement |
-|---|---|
-| `view_reads` | With the same local state and the same status, two sheets that have the same `row` for every shift and the same `missed` give the same `Html`: the view reads the sheet through those values only. |
-| `page_seats_le` | For every flags string, every list of the program's messages and every shift, the row has at most as many visitors as seats. |
-| `page_one_seat` | For every such list, no visitor id is twice in the row of a shift, and none is in the rows of two shifts. |
-| `page_take` | Where the row enables "Take a seat", the sheet the program shows has a free seat in that shift, and the tab has an id that holds no seat on that sheet. |
-| `page_leave` | Where the row enables "Leave", the tab has an id that holds a seat in that shift. |
-| `missed_spec` | When `missed` names a shift: the visitor last asked for it, nothing of the tab is pending, its log is not lost, and its id holds no seat in that shift on the sheet. |
-| `take_missed` | About the step alone: take any sheet, apply one sender's take of a shift, then any entries of other senders. If the sender holds no seat in that shift afterwards, then the shift was full or the sender already held a seat when the take was applied, or one of the later entries is a clear. |
-
-What these cover: the values the view is given to draw. The four `page_` theorems are about them
-after every list of the program's messages (clicks, ticks, responses of any status and any body);
-`view_reads` and `missed_spec` hold for every sheet and every status. None is about the DOM:
-that a browser shows those values is what the browser test checks. `page_take` is about the
-tab's own sheet; the log may hold something else by the time the request reaches it. And
-`take_missed` is about the step: that a tab's request is in the log it has replayed once nothing
-of the tab is pending is `Sys.nothing_lost`, in the model with one honest log.
-
-**Tested in browsers** (`tests/browser/together.mjs`, run by `tests/browser/run-all.sh` in
-Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops). The
-tabs are in separate browser contexts. The test is a visitor of the room too: it reads the whole
-log and replays it with the sheet's rules written a second time, in JavaScript.
-
-* Every time it looks at a tab, it reads the whole sheet from the DOM: no shift has more visitors
-  than seats, nobody is in two seats, the tab's own seat is marked, and every button and every
-  sentence is as the sheet the tab shows and the tab's own clicks require. A click and the look
-  after it are one step in the page: the click is queued, and shows before any reply can arrive.
-* Whenever every tab is online, has read the whole log and has nothing pending, every tab shows
-  the replay of the log, and the log holds each tab's clicks once and in order.
-* Scripted: a visitor that is not the page and asks for a second seat and for a seat in a shift
-  that does not exist, which no button sends; a take in the shift where that visitor sits (the
-  two show in the order they took their seats); a tab switched offline, whose change waits and
-  which reads nothing (and whose switch and table stay the elements they were when the sentence
-  appears above them); two tabs that ask for the last seat of a shift before either request
-  is in the log (one gets it, the other is told); a clear; a tab that asks for a seat another tab
-  has taken, looked at while its request is unconfirmed (it is not told yet) and after; a tab
-  that has not joined yet; a queue of 500; three minutes without input, with the page's clock
-  run forward; a restart of the server, after which every tab says that its sheet is gone; a
-  reload, which joins the new sheet.
-* Seeded random clicks in three tabs, two of them with their offline switches flapping, and a
-  fourth tab that joins at the end and must show the same sheet.
-* Every sheet any tab showed between the looks, as a `MutationObserver` saw it, keeps the rule.
-* Until the test stops the server: no console error, no page error, and no request of the page
-  that fails or is answered with an error.
-* Every file the page's panel links to in this repository exists and has the names the panel
-  quotes.
+**Tested in browsers**: `tests/browser/together.mjs`, which `tests/browser/run-all.sh` runs in
+Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops. Its
+header says what it checks and lists its cases. In short: the tabs are in separate browser
+contexts. At every look, what a tab's DOM holds (the sheet, every button, every sentence that
+depends on the tab's state) is compared with what the sheet it shows and its own clicks require.
+The test is a visitor of the room too: it reads the whole log and replays it with the sheet's
+rules written a second time, in JavaScript, and each time it has waited until every tab is
+online, has read the whole log and has nothing pending, every tab must show that replay. Of what
+a browser paints it asks only that each tab's sheet is visible, and it clicks each kind of
+control with the pointer at one window size.
 
 Not tested there: more than a few tabs; a network that fails (the test's network is localhost;
 `leanui-sync-tests` simulates faults); a reply that arrives after its tab was switched offline
-(`leanui-sync-tests` checks that the program drops it); the limits of the room; the page behind
-the Worker.
+(`leanui-sync-tests` checks that the program drops it); the page behind the Worker.
 
 **What the page costs a server.** Each open tab is one request a second, and a few more while
 changes are made, until it has had no input for three minutes (section 4). The log is in the

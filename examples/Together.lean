@@ -154,13 +154,13 @@ def row (st : Sync.Status) (s : Seats.State) (k : Nat) : Row :=
     canTake := canSend st && who.length < Seats.cap k && !st.id.any (Seats.holders s).contains,
     canLeave := canSend st && mine }
 
-/-- The shift this tab's visitor last asked for (`asked`), if they hold no seat in it and nothing
-of the tab is pending (`missed_spec` in `examples/TogetherProofs.lean`). This is a function of the
-local state, the sheet and the status: it knows nothing of a log. In the model with one honest log
-(`LeanUI.Sync.Sys.nothing_lost`), and for a click the program queued, the request is then an entry
-of the log the tab has replayed, and did not leave its visitor a seat there. Why not is
-`take_missed`: the shift was full or the visitor already held a seat when the request was applied,
-or a later entry cleared the sheet. -/
+/-- The shift this tab's visitor last asked for (`asked`), if they hold no seat in it, nothing of
+the tab is pending and its log is not lost (`missed_spec` in `examples/TogetherProofs.lean`). This
+is a function of the local state, the sheet and the status: it knows nothing of a log. In the
+model with one honest log (`LeanUI.Sync.Sys.nothing_lost`), and for a click the program queued,
+the request is then an entry of the log the tab has replayed, and did not leave its visitor a seat
+there. Why not is `take_missed`: the shift was full or the visitor already held a seat when the
+request was applied, or a later entry cleared the sheet. -/
 def missed (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Option Nat :=
   asked.filter fun k => st.pending == 0 && !st.lost && st.id.isSome && !(row st s k).mine
 

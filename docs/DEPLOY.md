@@ -92,21 +92,37 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   made when the site was staged; no notary, which needs Lean 4.35; `roster/README.md`).
   And the shared sheet, `/together/` (`dist/together`, a client-side wasm app), whose two
   requests, `POST /together/join` and `POST /together/sync`, this server answers itself.
-- **The shared sheet** (`docs/SYNC.md`, section 6) is the one page whose state lives in the
-  container. Its log is in the memory of the `leanui-site` process: it is gone when the container
-  sleeps (see "Sleep") and with every deploy (see "Updates"), and a tab that was open then says
-  that its sheet is gone and asks for a reload. Every open tab sends one request a second,
+- **The shared sheet** (`docs/SYNC.md`, section 6) is the one page whose visitors share state
+  that lives in the container, and the one page running in wasm that loses something when the
+  container stops. Its log is in the memory of the `leanui-site` process: it is gone when the
+  container sleeps (see "Sleep") and with every deploy (see "Updates"). A tab of the old log says
+  that its sheet is gone, and asks for a reload, when its next request is answered: at its next
+  tick while it is asking, and only after its visitor's next input once it has stopped asking,
+  as every tab has before the container sleeps. Every open tab sends one request a second,
   whether anything changed or not (beyond that: twice when it opens, once when it is resumed or
   switched back online, and up to twice for each change it sends or receives), and stops after
-  three minutes without input, until its next input. Each of them is also a request to the Worker
-  and to the Durable Object. The container library renews the sleep timer with every request it
-  forwards (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the container
-  stays awake while a tab is asking: it can sleep 15 minutes after the last request, which is
-  about 18 minutes after the last input in the last open tab. What a request costs the server,
-  and how many asking tabs a quarter of a core carries at that cost, is in `docs/SYNC.md`,
-  section 4: measured on another machine, not in the container and not behind the Worker. The
-  Worker needs no change for these requests: it hands every request to the container as it is,
-  method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
+  three minutes without input, until its visitor resumes it. Each of them is also a request to
+  the Worker and to the Durable Object. The container library renews the sleep timer with every
+  request it forwards (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the
+  container stays awake while a tab is asking: it can sleep 15 minutes after the last request,
+  which is about 18 minutes after the last input in the last open tab.
+
+  What a request costs the server, and how many asking tabs a quarter of a core carries at that
+  cost, is in `docs/SYNC.md`, section 4: measured on another machine, not in the container and
+  not behind the Worker. Three things are not in that number. Nothing bounds the tabs that ask
+  at once below the room's 1,000 visitors a sheet, which is many times that number, and a tab
+  that stays open asks for at least three minutes. The room's requests are answered by the
+  same process, on the same quarter of a core, as every page of the site: past that number the
+  whole site slows, not only the sheet. And a reply is not always the one that was measured,
+  with nothing new in it: it carries up to 500 log entries of up to 1,000 bytes each, a full log
+  is up to 10 MB that every tab that opens downloads (`docs/SYNC.md`, section 3), and anyone
+  who has joined can write such entries; the page's own buttons write three bytes at most. A
+  reply of 500 entries of 1,000 bytes cost the server 7.6 to 8.1 times the CPU of a reply with
+  nothing new, and one of 500 entries of three bytes 1.1 to 1.2 times (three interleaved rounds
+  of 400 requests over one connection; CI machine, to be re-measured on the reference Mac).
+
+  The Worker needs no change for these requests: it hands every request to the container as it
+  is, method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
   `containerFetch` passes that request on). That was read, not run: the first deploy with this
   page is its first test behind the Worker.
 - **Compression**: the server sends the precompressed `.br`/`.gz` siblings to clients that
@@ -143,8 +159,9 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   `/race/qed64-rt/`) nor `Static` (no streaming) takes that load off the container yet.
 - **One instance** (`max_instances: 1`, one Durable Object name): a server-driven session lives in
   that process's memory, and so does the shared sheet's log, so every request must reach the same
-  process. The site's traffic fits
-  one `basic` instance (1/4 vCPU, 1 GiB). The more sessions are live at once, the more memory it
+  process. Without the shared sheet, the site's traffic fits
+  one `basic` instance (1/4 vCPU, 1 GiB); what the sheet's tabs can add is above, and was not
+  measured in the container. The more sessions are live at once, the more memory it
   takes; `docs/SERVER.md` lists the session caps.
 - **Sleep**: the container stops after 15 idle minutes (`sleepAfter`), and the next request
   starts it again, which takes a few seconds. Live sessions end with it. A page whose session is

@@ -225,9 +225,10 @@ def examples (m : Model) : Html Msg :=
       <p>
         A sign-up sheet that everybody who has the page open shares. The server only keeps one
         ordered log of who did what; every tab replays it with the same Lean function. That no
-        shift has more people than seats and nobody holds two seats is proved for the sheet each
-        tab's program hands to its view, whatever the server and the network do. The sheet lives
-        in the server's memory and starts empty when the server restarts.{" "}
+        shift has more visitors than seats and no visitor holds two seats is proved for the sheet
+        each tab's program hands to its view, whatever the server and the network do. A visitor
+        is a tab, not a person. The sheet lives in the server's memory and starts empty when the
+        server restarts.{" "}
         <a href="/together/">Open the shared sheet</a>
       </p>
     </section>
