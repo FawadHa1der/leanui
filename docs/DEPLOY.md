@@ -99,27 +99,45 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   that its sheet is gone, and asks for a reload, when its next request is answered: at its next
   tick while it is asking, and only after its visitor's next input once it has stopped asking,
   as every tab has before the container sleeps. Every open tab sends one request a second,
-  whether anything changed or not (beyond that: twice when it opens, once when it is resumed or
-  switched back online, and up to twice for each change it sends or receives), and stops after
-  three minutes without input, until its visitor resumes it. Each of them is also a request to
-  the Worker and to the Durable Object. The container library renews the sleep timer with every
-  request it forwards (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the
-  container stays awake while a tab is asking: it can sleep 15 minutes after the last request,
-  which is about 18 minutes after the last input in the last open tab.
+  whether anything changed or not, and stops after three minutes without input, until its
+  visitor resumes it. Beyond that it sends two requests when it opens, one when it is resumed
+  or switched back online, and at most one for each change its own visitor makes. Once it has
+  joined, a request follows a reply at once only when the reply brought the tab new entries and
+  either says that the log goes on (a reply carries 500 entries at most) or leaves the tab
+  changes to send. So the changes a tab only receives cost it no request, unless more than 500
+  lie ahead of it: a tab that opens on a longer log reads it in requests back to back
+  (`docs/SYNC.md`, section 4, "No request in a loop"; counted on the page in section 6). Each
+  request is also a request to the Worker and to the Durable Object. The container library
+  renews the sleep timer with every request it forwards (`containerFetch` of
+  `@cloudflare/containers` 0.3.7, by reading), so the container stays awake while a tab is
+  asking: it can sleep 15 minutes after the last request, which is about 18 minutes after the
+  last input in the last open tab.
 
-  What a request costs the server, and how many asking tabs a quarter of a core carries at that
-  cost, is in `docs/SYNC.md`, section 4: measured on another machine, not in the container and
-  not behind the Worker. Three things are not in that number. Nothing bounds the tabs that ask
-  at once below the room's 1,000 visitors a sheet, which is many times that number, and a tab
-  that stays open asks for at least three minutes. The room's requests are answered by the
-  same process, on the same quarter of a core, as every page of the site: past that number the
-  whole site slows, not only the sheet. And a reply is not always the one that was measured,
-  with nothing new in it: it carries up to 500 log entries of up to 1,000 bytes each, a full log
-  is up to 10 MB that every tab that opens downloads (`docs/SYNC.md`, section 3), and anyone
-  who has joined can write such entries; the page's own buttons write three bytes at most. A
-  reply of 500 entries of 1,000 bytes cost the server 7.6 to 8.1 times the CPU of a reply with
-  nothing new, and one of 500 entries of three bytes 1.1 to 1.2 times (three interleaved rounds
-  of 400 requests over one connection; CI machine, to be re-measured on the reference Mac).
+  What a request costs the server, and how many tabs that ask once a second use up a quarter
+  of a core at that cost, is in `docs/SYNC.md`, section 4. It was measured on another machine,
+  not in the container and not behind the Worker, and it gives two numbers of tabs: one for a
+  server process with four CPUs and a larger one for a process confined to one. How many CPUs
+  the container shows the process was not measured. The worst case from the room's limits is
+  beyond both: a sheet has up to 1,000 visitors, nothing bounds the tabs that ask at once below
+  that, and 1,000 tabs that ask once a second are about twice the larger number and seven to
+  ten times the smaller (by section 4's figures as they stand). A tab that stays open asks for
+  at least three minutes. The room's requests are answered by the same process, on the same
+  quarter of a core, as every page of the site: past what that carries the whole site slows,
+  not only the sheet.
+
+  And a reply is not always the one that was measured there, with nothing new in it. It carries
+  up to 500 log entries of up to 1,000 bytes each; a full log is up to 10 MB, which every tab
+  that opens downloads in 20 requests in a row (`docs/SYNC.md`, section 3); and anyone who has
+  joined can write such entries, where the page's own buttons write three bytes at most. A
+  reply of 500 entries of 1,000 bytes (letters, which need no escaping; escaping can double a
+  reply's length) cost the server 15 to 20 ms of CPU, with four CPUs and with one, in rounds in
+  which a reply with nothing new cost it 0.6 to 2.0 ms with four CPUs and 0.4 to 0.7 ms with
+  one; so one tab that opens on a full log of such entries costs it 0.3 to 0.4 s of CPU. A
+  reply of 500 entries of three bytes cost at most half a millisecond more than a reply with
+  nothing new with the server on one CPU; with four the difference was smaller than what the
+  rounds differed by. (38 rounds of 300 requests of each kind, one after another over one
+  connection, while other work took 0.3 to 1.9 CPUs of the machine; CI machine, to be
+  re-measured on the reference Mac.)
 
   The Worker needs no change for these requests: it hands every request to the container as it
   is, method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
