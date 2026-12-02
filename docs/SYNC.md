@@ -562,10 +562,10 @@ header says what it checks and lists its cases. In short: the tabs are in separa
 contexts. At every look, what a tab's DOM holds (the sheet, every button, every sentence that
 depends on the tab's state) is compared with what the sheet it shows and its own clicks require.
 The test is a visitor of the room too: it reads the whole log and replays it with the sheet's
-rules written a second time, in JavaScript, and each time it has waited until every tab is
-online, has read the whole log and has nothing pending, every tab must show that replay. Of what
-a browser paints it asks only that each tab's sheet is visible, and it clicks each kind of
-control with the pointer at one window size.
+rules written a second time, in JavaScript, and each time it has waited until the tabs it
+compares are online, have read the whole log and have nothing pending, each of them must show
+that replay. Of what a browser paints it asks only that each tab's sheet is visible, and it
+clicks each kind of control with the pointer at one window size.
 
 Not tested there: more than a few tabs; a network that fails (the test's network is localhost;
 `leanui-sync-tests` simulates faults); a reply that arrives after its tab was switched offline

@@ -16,9 +16,10 @@
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
-// JavaScript (`replay`). Each time it has waited until every tab is online, has read the whole log
-// and has nothing unconfirmed (`checkpoint`, about twenty times a run), every tab must show that
-// replay, and the log must hold each tab's clicks once and in order.
+// JavaScript (`replay`). Each time it has waited until the tabs it compares (all of them, or all
+// but one that is offline or held back) are online, have read the whole log and have nothing
+// unconfirmed (`checkpoint`, about twenty times a run), each of them must show that replay, and the
+// log must hold each of their clicks once and in order.
 //
 // The cases, in order: what no button sends (a visitor that is not the page asks for a seat in a
 // shift that does not exist, for a seat, and for a second one); a take behind another visitor's;
