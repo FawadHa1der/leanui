@@ -20,8 +20,9 @@ and what is not.
 
 What this version is: a library, a sample app and their proofs and tests. The log lives in the
 memory of the server process and is gone when the process ends. There is no login: a visitor is a
-tab, and a reload is a new visitor. Tabs poll: a change shows in the other tabs up to a second
-later. No page of the site uses it yet.
+tab, and a reload is a new visitor. Tabs poll once a second: as a rule a change shows in the
+other tabs within a second, and within about two when it had to wait for its own tab's next
+request (section 4). No page of the site uses it yet.
 
 | Module | What it is | Its theorems |
 |---|---|---|
@@ -313,20 +314,26 @@ It waits for one request at a time: what its user does while a request is in fli
 the next one. A reply may be late or stale: the tab uses only the entries past what it has, and
 ignores a reply that would leave a gap.
 
-So a change shows in another tab at that tab's next tick, up to a second later. Measured in
-Chromium against the native server on localhost, with all tabs in one browser context (one
-profile) and 90 clicks at random moments for each number of tabs, in three interleaved rounds (CI
-machine, on which other work was running; to be re-measured on the reference Mac): with three
-tabs, the slower of the other two showed a click after 0.18 to 1.01 s (medians 0.61 to 0.62 s);
-with nine tabs, the slowest of the other eight after 0.76 to 1.01 s (medians 0.94 to 0.96 s) and
-the quickest after a median of 0.07 to 0.11 s, but for one click of the 90, which took 1.11 s to
-show in the first of the other tabs and 1.91 s in the last. Of 30 more clicks, between two tabs
-in separate contexts, none took longer than 1.00 s (median 0.37 s). More than a second is
-possible: a click that falls while its tab's own request is in flight is not sent at once but
-with that tab's next request, and that one waits for the next tick when the reply in between
-brings nothing new. Whether that was the case for the one slow click was not recorded. Nine tabs
-of one profile, opened one after another, each loaded in 24 to 85 ms and had joined after 116 to
-238 ms.
+So a change that is in the log shows in another tab at that tab's next tick, up to a second
+later. Measured in Chromium against the native server on localhost, with all tabs in one browser
+context (one profile) and clicks at random moments (CI machine, to be re-measured on the
+reference Mac; other work was running on it during part of the runs): with three tabs (240
+clicks in five runs), the slower of the other two showed a click after 0.17 to 1.01 s (medians
+0.61 to 0.75 s); with nine tabs (480 clicks in six runs), the slowest of the other eight after
+0.69 to 1.01 s (medians 0.94 to 0.96 s) and the quickest after a median of 0.07 to 0.11 s. Five
+of these 720 clicks are left out of those ranges: they took 1.0 to 1.2 s to show in the first of
+the other tabs and 1.8 to 1.9 s in the last. Of 60 more clicks, between two tabs in separate
+contexts, none took longer than 1.00 s (medians 0.37 and 0.47 s). Nine tabs of one profile,
+opened one after another, each loaded in 18 to 85 ms and had joined after 85 to 238 ms.
+
+A click can take about two seconds: one that falls while its tab's own request is in flight is
+not sent at once but with that tab's next request, and that one waits for the next tick when the
+reply in between brings nothing new. One run recorded every tab's requests, and its slow click
+(one of 240) was such a click: it came about 3 ms after its tab's request of that tick had
+started, and went out with the next tick's request, 996 ms after the click. The other four were
+not recorded that way; their times fit the same case. On localhost a request is in flight for a
+few milliseconds of every second. Where a round trip takes longer, more clicks will have to
+wait; that was not measured.
 
 **What polling costs a server.** One request a second from every tab that is not paused, whether
 anything changed or not, and one for each shared message a user sends. Measured with three tabs

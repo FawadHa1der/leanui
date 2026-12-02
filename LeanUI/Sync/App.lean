@@ -18,9 +18,9 @@ with it, and the epoch of the log. Every later request (`sync`) carries all thre
 directions: "my pending messages; the log from where I am". The tab polls, with one request in
 flight at a time: it sends one `sync` request at every tick of its timer (`pollMs`, one second)
 and one at once for a shared message of its user; after a reply it asks again at once only
-while it is behind or has more to send (next paragraph). So a change shows in the other tabs up
-to a second later, and a server gets one request a second from every tab that is asking, whether
-anything changed or not, and one for each shared message a user sends.
+while it is behind or has more to send (next paragraph). So a change that is in the log shows
+in the other tabs up to a second later, and a server gets one request a second from every tab
+that is asking, whether anything changed or not, and one for each shared message a user sends.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
 After that, a request follows a reply at once if and only if the reply brought the tab log
