@@ -83,8 +83,8 @@ against the room, through a network with faults, and checks all of it on simulat
 namespace LeanUI.Sync
 
 /-- The time between two ticks of a tab's timer, at each of which the tab asks, in milliseconds:
-one second, because the native server spends CPU on every request, an empty one included: three
-to four milliseconds on a `sync` request where it was measured (`docs/SYNC.md`, section 4). -/
+one second, because the native server spends CPU on every request, an empty one included: about
+two milliseconds on a `sync` request where it was measured (`docs/SYNC.md`, section 4). -/
 def pollMs : Nat := 1000
 /-- How long a tab keeps asking without input from its user, in milliseconds. -/
 def idleMs : Nat := 180000

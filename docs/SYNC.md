@@ -355,16 +355,30 @@ requests than these while it is behind by more than a reply, or has more to send
 request carried; the exact rule is "No request in a loop", below.
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
-spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
-fifty, about a third of a percent per tab (20 s per round, three interleaved rounds; CI machine,
-to be re-measured on the reference Mac). With 200 such clients it spent 3.2 to 3.5 ms a request,
-63 to 71 % of a core; when every request opened a new connection, 5.2 to 5.6 ms. This is what the
-server spends to answer any request: a `GET` of a line of text or of a static file took 2.7 to
-2.9 ms, and the room's own step on such a request about 0.007 ms. For a small server, at these
-figures: a quarter of a core, which is what the site's container has (`docs/DEPLOY.md`), is used
-up by about seventy tabs that ask once a second. How a vCPU of that container compares with a
-core of this machine was not measured. What keeps the number down is the idle stop below: a tab
-that is left open stops asking.
+spent 2.0 to 2.3 ms of CPU on a `sync` request with nothing new: 10 to 11 % of one core for the
+fifty, about a fifth of a percent per tab. With 200 such clients it spent 1.9 to 2.3 ms a
+request, 38 to 46 % of a core; when every request opened a new connection, 3.1 to 3.7 ms. Most
+of this is what the server spends to answer any request: under the first load a `GET` of a line
+of text took 1.5 ms and a `GET` of a static file 1.6 to 1.9 ms, while the room's own step on
+such a request, timed in a loop of its own, takes about 0.005 ms. Where the rest goes is in
+`docs/SERVER.md`, "CPU per request". The 1.3 ms given there is for a `GET` of a line of text
+from one client that asks again as soon as it is answered: under that load this server spent
+1.2 to 1.5 ms on such a `GET`, and 1.8 to 2.2 ms on a `sync` request.
+
+These figures are the server process's own CPU time on a machine with four CPUs, in rounds of 10
+to 20 s during which other work took less than half a CPU of that machine: two to five rounds
+for each figure (CI machine, to be re-measured on the reference Mac). In busier rounds the fifty
+clients' `sync` request cost less: 1.6 to 1.9 ms in six rounds with half a CPU to one and a half
+CPUs of other work, 0.8 ms in one round with three and a half. With the server confined to one
+CPU (`taskset -c 0`) it cost 0.6 to 0.7 ms in all eleven rounds.
+
+For a small server, at one request a second from each tab, which is what a tab sends while its
+user sends nothing: a quarter of a core, which is what the site's container has
+(`docs/DEPLOY.md`), is used up by 105 to 125 such tabs on four CPUs as above (100 clients took
+20 to 24 % of a core), and by about 500 with the server confined to one CPU (400 clients took 19
+to 20 % of that CPU). How a vCPU of that container compares with a core of this machine was not
+measured, nor how many CPUs the container shows the process. What keeps the number down is the
+idle stop below: a tab that is left open stops asking.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
 After that, a request follows a reply at once if and only if the reply brought the tab log
