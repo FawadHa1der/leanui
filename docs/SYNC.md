@@ -331,20 +331,21 @@ of one profile, opened one after another, each loaded in 24 to 85 ms and had joi
 **What polling costs a server.** One request a second from every tab that is not paused, whether
 anything changed or not, and one for each shared message a user sends. Measured with three tabs
 of one profile (CI machine, to be re-measured on the reference Mac; the counts were the same in
-every round): while nobody clicked, each tab sent 30 requests in 30 s (three rounds). While the
+every round): while nobody clicked, each tab sent 30 requests in 30 s (four rounds). While the
 user of one tab clicked every two seconds, for 60 s, that tab sent 90 requests and each of the
-other two 60 (three rounds): one per tick, and one with each of the 30 clicks. With a click every
+other two 60 (four rounds): one per tick, and one with each of the 30 clicks. With a click every
 second, the clicking tab sent 60 requests in 30 s and the others 30 each; with ten clicks a
-second, 330 and 30 (two rounds each).
+second, 330 and 30 (three rounds each).
 
 A tab that only listens asks once a second however fast the log grows, unless more than a full
-reply of entries (500) arrived since its last request. While a script appended about 170 entries
-a second, one per request, each of three listening tabs sent 17 or 18 requests in 17 s (two
-runs). While it appended as fast as the server answered, about 490 to 640 entries a second, each
-sent 13 to 17 requests in 8 to 10 s (seven runs): its ticks, and one more after each reply that
-was cut at 500 entries (6 to 8 such replies per tab in the three runs that recorded them). A tab
-makes more requests than these while it is behind by more than a reply, or has more to send
-than one request carried; the exact rule is "No request in a loop", below.
+reply of entries (500) arrived since its last request. Measured on the same machine (CI machine,
+to be re-measured on the reference Mac): while a script appended about 170 entries a second, one
+per request, each of three listening tabs sent 17 or 18 requests in 17 s (two runs). While it
+appended as fast as the server answered, about 490 to 640 entries a second, each sent 13 to 17
+requests in 8 to 10 s (nine runs): its ticks, and one more after each reply that was cut at 500
+entries (6 to 8 such replies per tab in the five runs that recorded them). A tab makes more
+requests than these while it is behind by more than a reply, or has more to send than one
+request carried; the exact rule is "No request in a loop", below.
 
 With fifty clients that each asked once a second over a kept-alive connection, the native server
 spent 3.6 to 3.8 ms of CPU on a `sync` request with nothing new: 18 to 19 % of one core for the
