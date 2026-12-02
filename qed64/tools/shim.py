@@ -6,7 +6,8 @@ compiles it for the lane, with four edits:
     become plain `@[inline, expose]` definitions. Lean's interpreter has no code for an inline-C
     extern and cannot load a native library in wasm; their Lean bodies are LeanUI's own
     specification of the two, so the bytes they write are the same. `@[inline]` stays: without it
-    the interpreted create-1,000-rows takes 11% longer.
+    the interpreted create-1,000-rows takes 11% longer. (`pushU32Slow` and `appendUtf8Slow`, the
+    exported functions their C calls, stay as they are: ordinary Lean that nothing calls here.)
   * `public import Std.Data.HashMap` becomes `public import Std.Data.HashMap.Basic` (Patch.lean,
     Keyed.lean), all that LeanUI uses of it: its closure is 8 Std modules instead of 134, and
     lean.wasm compiles those 8 itself (tools/bake.sh).

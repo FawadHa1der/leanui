@@ -156,7 +156,8 @@ With session threads blocked on `Std.CloseableChannel` receives, every idle sess
 every task the HTTP server finished: a trivial request took 0.30 ms with no sessions, 0.89 ms with
 8 idle ones, 2.0 ms with 40 and 3.7 ms with 168. So a `Mailbox` is a queue with its *own*
 condition variable (`Std.Mutex` + `Std.Condvar`); with it, 168 idle sessions leave the request at
-0.37 ms.
+0.37 ms. The thread that calls `serve` waits for the shutdown in the same way and for the same
+reason (`blockOn`; "CPU per request" below).
 
 ### Lifecycle
 
@@ -288,6 +289,27 @@ duplicate attributes, void elements, properties) are rendered, parsed by
 `LeanUI.Server.Testing.parseHtml` (which applies the parser's rewrites above), claimed as the
 runtime claims them, given the hydration buffer of `mount`, and compared with the view.
 
+### Names
+
+Text and attribute values are escaped; a name cannot be, so `Html.render` checks it. A tag name is
+written only if it starts with an ASCII letter and contains no tab, line feed, form feed, carriage
+return, space, `/`, `>` or NUL; an attribute or property name only if it is not empty and contains
+none of those and no `=`, `"`, `'` or `<` (`tagNameOk`, `attrNameOk`: the HTML tokenizer reads such
+a name back as one name, with ASCII upper case lowered; tree construction, which comes after it, is
+not part of this check). An attribute or property with any other name is left out, and an element
+with any other tag name is written as `x-invalid`, with its attributes and children. This is a check
+with tests, not a proof: exact outputs (`tests/Main.lean`), random views with hostile names rendered
+and read back by the tests' parser model (`leanui-props`, suite `ssr`), and such renderings loaded
+as documents in a browser, where no markup from a name may run and the nodes the browser parsed must
+be the view's, without those names (`tests/browser/fuzz.mjs`). It does **not** make a name that an
+attacker chose safe: `onclick` and `script` are valid names, so never take a tag, attribute or
+property name from untrusted input. In the browser a name is never written into HTML: the runtime
+passes a tag name to `createElement` or `createElementNS` and an attribute name to `setAttribute`,
+which throw `InvalidCharacterError` for an empty name and for a name with white space, `/`, `>`, NUL
+or, in an attribute name, `=` (the DOM standard; seen in Chromium 157), and a property name is a
+JavaScript property key. Those functions accept a few names the server refuses, such as a tag name
+that starts with a non-ASCII letter.
+
 ## Testing
 
 Native (`.lake/build/bin/leanui-server-tests [--bench]`, a few seconds):
@@ -304,7 +326,7 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, a few seconds):
 - protocol errors (400/409/410 with log bodies), lifecycle (lazy start, both caps, expiry, the
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
-  HEAD, 400/404/413);
+  HEAD, 400/404/413); `blockOn`'s values and errors;
 - the route of a room of shared state: the statuses and the `no-store` header, the requests it
   does not answer, eight writers at once from eight tasks;
 - the CLI's options and scaffold; the measurements above.
@@ -350,3 +372,21 @@ events/s). `Std.Http` in Lean 4.34 tops out near 2000 to 3000 requests/s on this
 the concurrency (the bare research prototype server: 3200/s sequential, 2500/s at 32
 connections). 32 concurrent sessions over HTTP, each a hydration and 100 events, reach 1746
 and 1764 requests/s (the two runs above; about 1500 events/s at `3f78206`).
+
+### CPU per request
+
+`serve` waits for the shutdown on a condition variable of its own (`blockOn`), not in
+`Async.block`: that is a `Task.get`, which every task that ends in the process wakes (as with the
+mailboxes above), and at `657c44c`, waiting there, the thread that called `serve` was woken 22
+times per request (a trivial route on a kept-alive connection, 4-vCPU cloud VM, Lean 4.34.0: 339
+`futex` calls per request before and 219 after, in 0.70 of the CPU time). What is left is in the
+standard library, not in `LeanUI.Server`: a server that is one handler written directly on
+`Std.Http`, its main thread waiting the same way, makes 218 calls per request, because for each
+request `Std.Http`'s connection loop queues over 30 tasks to the task manager's worker threads
+(in `Std.Async` whatever follows an `await` that has to wait runs as a new task, and
+`Selectable.one` adds one for each event source it waits on) and interrupts the libuv loop thread
+11 times to take its lock; Lean 4.36.0 measures the same, 4.37.0-rc1 a quarter fewer calls. The
+CPU time (1.3 ms a request on that VM; CI machine, to be re-measured on the reference Mac) is
+mostly the price of waking threads on other CPUs: confined to one CPU (`taskset -c 0`) the same
+server makes as many calls in less than a quarter of the CPU time, and under a quota of a quarter
+of a CPU it then serves almost five times as many requests a second.

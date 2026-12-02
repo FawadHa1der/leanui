@@ -54,6 +54,44 @@ Proposed for the fork's maintainers (LeanUI does not modify the fork):
 Until then, `toolchain/build-archives.sh` reproduces them: about ten minutes cold, a few minutes
 with a warm ccache.
 
+## Inline C
+
+`pushU32` and `appendUtf8` (`LeanUI/Patch.lean`) and the photo editor's `get32`, `set32` and
+`histAdd` (`examples/Editor/Image.lean`, `Adjust.lean`) are hand-written C that the Lean compiler
+pastes at each call site (`@[extern c inline]`). One rule for such C: it reads bytes, and it writes
+the bytes of an array it has just found exclusive. Every other case (an array that is shared, or
+has no room) calls the Lean body, compiled as an ordinary function with `@[export]` and
+`@[noinline]` (`pushU32Slow`, `appendUtf8Slow`, `set32Slow`, `histAddSlow`). Apart from `lean.h`'s
+inline accessors and `lean_inc`, the C calls nothing of the Lean runtime.
+
+The reason: the runtime's functions change between Lean releases, and C written for one release
+may still compile for the next. Two changes broke the C that used to call them itself.
+`lean_string_to_utf8` borrowed its string up to Lean 4.35 and consumes it from 4.36, so
+`appendUtf8`, for a shared or full array, released a string that its caller still held; and
+`lean_copy_byte_array` is not in `lean.h` after 4.34, so the editor's C no longer compiled. An
+exported Lean function owns all its arguments (the compiler rejects `@&` on one and infers no
+borrowing for it), so the C hands over the reference it owns, takes one first (`lean_inc`) for
+an argument it only borrows, and need not know what the body compiles to. Each of the four
+computes what the function it stands in for specifies, which the kernel checks next to it. That
+the C's own stores write the same bytes is tested, not proved.
+
+Status (2026-12-01): `testInlineC` in `leanui-tests` and in `leanui-editor-tests` compares the C
+with the Lean bodies on arrays and strings built at run time, exclusive and shared, in bytes and in
+reference counts. The header of the test in `tests/Main.lean` says what it cannot see: the
+reference count of an exclusive array that grows (a reference kept to it, or released once too
+often), and whether the C's own stores or the Lean body wrote an array in place. The test reads
+two fields of the objects itself, each with one line of inline C of its own in `tests/Main.lean`:
+the count field (`m_rc` in `lean.h`) of an array and a string shared between threads
+(`countField`), and an array's capacity (`capacityField`: after a single call the result must not
+hold more bytes than that). The rule above is for the C that the library and the editor run. CI
+runs the test with Lean 4.34.0, the release this repository builds with. In scratch copies of the
+sources it also passed with Lean 4.35.0, 4.36.0-rc1, 4.36.0 and 4.37.0-rc1. With the earlier C the
+editor does not compile from 4.35.0 on, and with 4.36.0-rc1, 4.36.0 and 4.37.0-rc1 `leanui-tests`
+fails this test (a string loses a reference). This does not move the repository to a newer Lean:
+the wasm side needs the fork's runtime at that release (`toolchain/fork.lock`), which nobody has
+looked at, and with 4.36.0-rc1, 4.36.0 and 4.37.0-rc1 `leanui-tests` stops at another check
+(`testLoopPairs`, an allocation count in which this C does not run).
+
 ## Rebuilding
 
 ```bash
