@@ -106,7 +106,8 @@
   <p class="lead">
     A sign-up sheet that everybody who has this page open shares. Take a seat in a shift, leave it,
     or clear the sheet. Open the page in a second tab or on another device: each tab asks the
-    server once a second, so what one tab does shows in the others within about a second.
+    server once a second, so as a rule what one tab does shows in the others within a second, and
+    within about two when the click fell while its own tab was asking.
   </p>
   <p class="lead">
     There are no names and no login. A visitor is a tab: the server gives each tab a number when
@@ -217,13 +218,19 @@
 
     <h3>What this page costs</h3>
     <p>
-      Every open tab asks the server once a second, whether anything changed or not. Beyond
-      that it asks twice when it opens, once when its visitor resumes it or switches it back
-      online, and up to twice for each change it sends or receives. A tab stops asking after
-      three minutes without input, until its visitor resumes it.
+      A tab that opens asks twice: to join, and then for the log. After that it asks once a
+      second, whether anything changed or not; once more when its visitor resumes it or switches
+      it back online, and at most once more for each change its visitor makes; and right after a
+      reply only when the reply brought it something new and there is more to do: the log goes
+      on beyond the reply, which holds at most 500 entries, or the tab still has changes to
+      send, of which a request holds at most 200. So changes that a tab only receives cost it
+      no request, unless more than 500 are waiting for it. After three minutes without input a
+      tab asks nothing, until its visitor resumes it.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
-      tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a> and, with the page's clock run
-      forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
+      when a tab asks is tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a>, and that it
+      stops, with the page's clock run forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a>;
+      counted on this page, with how late a change shows, in
+      <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 6</span>
     </p>
   </section>
 </main>
