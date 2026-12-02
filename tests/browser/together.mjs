@@ -103,9 +103,9 @@ async function startServer() {
 }
 // Stop the server: SIGTERM, and SIGKILL if it has not exited ten seconds later. That happens. With
 // a request in flight at the signal, leanui-site sometimes closes its listener and then neither
-// answers that request nor exits: seen once in some eighty runs of this test, and in 3 of 40 rounds
-// with six plain sockets that sent requests one after another. The restart below needs the
-// process gone, not a clean exit.
+// answers that request nor exits: seen once in about a hundred runs of this test, and in 3 of 40
+// rounds with six plain sockets that sent requests one after another. The restart below needs
+// the process gone, not a clean exit.
 let killed = 0;
 async function stopServer() {
   const s = server;
