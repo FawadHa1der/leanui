@@ -683,7 +683,11 @@ one tab (eight rounds of 100), the other tab showed 796 within 1.01 s (the round
 own requests: there the two slow clicks fell 3 and 5 ms after a request of their own tab had
 started, and went out with its next request, a second later; the other 498 were sent at once.
 48 clicks made at such a moment on purpose showed in the other tab after 1.04 to 1.71 s: a
-second, and the time by which the other tab's timer ran behind (six pairs of tabs).
+second, and the time by which the other tab's timer ran behind (six pairs of tabs). How often
+a click falls so depends on how long a request takes. With every `sync` request of both tabs
+held back 0.1 s in the browser, as a stand-in for a network, 20 of 300 clicks waited for their
+tab's next request and showed after 1.20 to 1.35 s, and 37 took more than a second (three
+rounds of 100). Nothing was measured over a network.
 
 The log is in the server's memory: `docs/DEPLOY.md` says what that means for the site's
 container, and what the page can cost it at worst.
