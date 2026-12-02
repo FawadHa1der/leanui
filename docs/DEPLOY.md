@@ -130,13 +130,13 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   that opens downloads in 20 requests in a row (`docs/SYNC.md`, section 3); and anyone who has
   joined can write such entries, where the page's own buttons write three bytes at most. A
   reply of 500 entries of 1,000 bytes (letters, which need no escaping; escaping can double a
-  reply's length) cost the server 15 to 20 ms of CPU, with four CPUs and with one, in rounds in
-  which a reply with nothing new cost it 0.6 to 2.0 ms with four CPUs and 0.4 to 0.7 ms with
-  one; so one tab that opens on a full log of such entries costs it 0.3 to 0.4 s of CPU. A
-  reply of 500 entries of three bytes cost at most half a millisecond more than a reply with
-  nothing new with the server on one CPU; with four the difference was smaller than what the
-  rounds differed by. (38 rounds of 300 requests of each kind, one after another over one
-  connection, while other work took 0.3 to 1.9 CPUs of the machine; CI machine, to be
+  reply's length) cost the server 14 to 20 ms of CPU, with four CPUs and with one. In the
+  rounds in which other work took less than half a CPU of the machine, that was 10 to 11 times
+  a reply with nothing new with four CPUs (four rounds) and 26 to 39 times with the server on
+  one CPU (eight rounds), where a reply with nothing new costs less. So one tab that opens on a
+  full log of such entries costs the server about 0.3 to 0.4 s of CPU. A reply of 500 entries
+  of three bytes cost 1.1 to 1.5 times a reply with nothing new in those rounds. (58 rounds of
+  300 requests of each kind, one after another over one connection; CI machine, to be
   re-measured on the reference Mac.)
 
   The Worker needs no change for these requests: it hands every request to the container as it
