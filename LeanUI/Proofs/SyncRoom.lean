@@ -59,8 +59,8 @@ between them behave like the events of that model.
 * `Room.entries_le`: no answer carries more than `maxReply` entries.
 * `Room.join_full`: with `maxIds` ids given out, `join` starts the room over: the next epoch, an
   empty log, and the joining tab as its first id.
-* `Room.accept_log_full`: a request whose ops would make the log longer than `maxLog` starts the
-  room over instead, and is answered `gone`.
+* `Room.accept_log_full`: in a room with the invariant, a request whose ops would make the log
+  longer than `maxLog` starts the room over instead, and is answered `gone`.
 * `Room.inv_run`: from a new room with `maxIds` at least 1, after every list of requests
   (`Room.Req`: joins, and sync bodies of any content), the invariant holds: the log is within
   `maxLog`, the ids within `maxIds`, the table is right, no entry is under an id that has not
@@ -200,10 +200,6 @@ structure Inv (lim : Limits) (st : Room) : Prop where
   entry : ∀ e ∈ st.seq.log.toList, e.2.utf8ByteSize ≤ lim.maxMsgBytes
 
 theorem Inv.refines {lim : Limits} {st : Room} (h : st.Inv lim) : st.seq.Refines st.model := ⟨rfl, h.table⟩
-
-theorem slice_model (st : Room) (start n : Nat) : st.seq.slice start n = st.model.slice start n := by
-  simp only [Sequencer.slice, Server.slice, model, Array.toList_extract, List.extract_eq_take_drop]
-  congr 1; omega
 
 /-- An admitted request either starts the room over, or leaves the sequencer after the request's
 ops, with the epoch and the ids as they were. -/

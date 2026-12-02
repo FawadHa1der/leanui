@@ -35,7 +35,6 @@ fewer requests, by filling the log (`Limits.maxLog` entries, `Limits.maxMsgs` pe
 -/
 public section
 namespace LeanUI.Server
-open Std.Async
 
 /-- A room as a server keeps it. -/
 structure SyncRoom where
