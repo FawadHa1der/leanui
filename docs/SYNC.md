@@ -279,13 +279,13 @@ request can have (about 2,300 bytes; tested, not proved).
 A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
 an older sheet until it has all of it: a reply that was cut at 500 entries says that the log
 goes on, and the tab asks again at once; after the reply that says the log ends it asks no more
-until its next tick. In Chromium on localhost a new tab had a full log of 10,000 entries 0.33 to
-0.40 s after its page began to load when the entries had 3 bytes, and after 2.2 to 2.3 s when
-they had 1,000 bytes (10 MB in all); it had joined after 0.16 to 0.23 s (three interleaved
-rounds of each; CI machine, on which other work was running; to be re-measured on the reference
-Mac). It made 20 `sync` requests in a row: recorded reply by reply in two more runs, 19 replies
-of 500 entries said that the log goes on, the twentieth that it ends, and the next request was
-the next tick's.
+until its next tick. In Chromium on localhost a new tab had a full log of 10,000 entries 0.24 to
+0.40 s after its page began to load when the entries had 3 bytes, and after 1.5 to 2.3 s when
+they had 1,000 bytes (10 MB in all); it had joined after 0.10 to 0.23 s (five and seven runs;
+CI machine, to be re-measured on the reference Mac; the slower runs were taken while other work
+was running on it). It made 20 `sync` requests in a row: in the six runs that recorded every
+reply, 19 replies of 500 entries said that the log goes on, the twentieth that it ends, and the
+next request was the next tick's.
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
