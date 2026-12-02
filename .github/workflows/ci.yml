@@ -311,9 +311,10 @@ jobs:
           # nothing and asks for the log from its start is answered 200
           curl -fsS http://127.0.0.1:8080/together/ | grep -q "Who does which shift?"
           curl -fsS -o /dev/null http://127.0.0.1:8080/together/app.wasm
-          read -r id secret epoch <<< "$(curl -fsS -X POST http://127.0.0.1:8080/together/join)"
-          [[ "$id" =~ ^[0-9]+$ && "$secret" =~ ^[0-9]+$ && "$epoch" =~ ^[0-9]+$ ]]
-          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST --data-binary "$epoch $id $secret 0 0" http://127.0.0.1:8080/together/sync)
+          # (the visitor's number is not read into `id`: that is the container, which the trap removes)
+          read -r visitor secret epoch <<< "$(curl -fsS -X POST http://127.0.0.1:8080/together/join)"
+          [[ "$visitor" =~ ^[0-9]+$ && "$secret" =~ ^[0-9]+$ && "$epoch" =~ ^[0-9]+$ ]]
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST --data-binary "$epoch $visitor $secret 0 0" http://127.0.0.1:8080/together/sync)
           [ "$status" = 200 ]
           tar -C deploy/cloudflare -czf "$RUNNER_TEMP/site-container.tgz" site
       - uses: actions/upload-artifact@v7

@@ -12,7 +12,8 @@
     {
       "class_name": "SiteServer",
       "image": "./Dockerfile",
-      // One instance: server-driven sessions (the Safari path) live in its memory.
+      // One instance: server-driven sessions (the Safari path) and the shared sheet's log
+      // (/together/) live in its memory.
       "max_instances": 1,
       "instance_type": "basic"
     }

@@ -56,6 +56,6 @@ for (const f of process.argv.slice(1)) {
   sum.set(d,[s[0]+1,s[1]+b.length,s[2]+br.length,s[3]+gz.length]);
 }
 for (const [d,[n,b,br,gz]] of sum)
-  console.log(d.padEnd(7), String(n).padStart(4), "files", String(b).padStart(9), "-> br", String(br).padStart(8), ", gz", String(gz).padStart(8));
+  console.log(d.padEnd(8), String(n).padStart(4), "files", String(b).padStart(9), "-> br", String(br).padStart(8), ", gz", String(gz).padStart(8));
 ' {} +
 du -sh "$OUT"
