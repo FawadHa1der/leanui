@@ -5,16 +5,31 @@
 //   node tests/browser/together.mjs [chromium|firefox] [--seed N] [--clicks N]
 // Run it under the host browser lock.
 //
-// Every time the test looks at a tab it reads the whole sheet from the DOM and checks it (`wrong`):
-// no shift over its seats, nobody in two seats, the tab's own seat marked, every button and every
-// sentence as the sheet the tab shows and the tab's own clicks require. A click and the look after it
-// are one step in the page, so what a click changes is seen before any reply can arrive.
+// Every time the test looks at a tab it reads the sheet from the DOM and checks it (`wrong`): no
+// shift over its seats, nobody in two seats, the tab's own seat marked, and every button and every
+// sentence of the app that depends on the tab's state as the sheet the tab shows and the tab's own
+// clicks require, word for word. It reads the DOM: of what a browser paints it asks only that each
+// tab's sheet is visible. Most clicks are made in the page, in one step with the look after them,
+// so what a click changes is seen before any reply can arrive. Each kind of control is also clicked
+// with the pointer (`point`), and a take, a leave and the switch twice in a row: the second click
+// of a double click must not do something else.
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
-// JavaScript (`replay`). Whenever every tab is online, has read the whole log and has nothing
-// unconfirmed, every tab must show that replay, and the log must hold each tab's clicks once and in
-// order (`checkpoint`). Once the test's visitor sends what no button of the page sends: a second take.
+// JavaScript (`replay`). Each time it has waited until every tab is online, has read the whole log
+// and has nothing unconfirmed (`checkpoint`, about twenty times a run), every tab must show that
+// replay, and the log must hold each tab's clicks once and in order.
+//
+// The cases, in order: what no button sends (a visitor that is not the page asks for a seat in a
+// shift that does not exist, for a seat, and for a second one); a take behind another visitor's;
+// the switch (a change waits in the tab, which reads nothing); two tabs that ask for the last seat
+// of a shift before either request is in the log; a clear; a request that is looked at while it is
+// unconfirmed; seeded random clicks with two switches flapping; a fourth tab that joins at the end;
+// a tab that has not joined yet; a queue of 500; three minutes without input, with the page's clock
+// run forward; every sheet a `MutationObserver` saw between the looks; the page's panel (every link
+// into the repository leads to a file that declares the names quoted); a restart of the server and
+// a reload; the room's limits. Until the test stops the server, no console error and no failed
+// request of a page is allowed.
 //
 // The waits are on conditions, with timeouts. The pauses between random clicks are under 100 ms.
 import { spawn } from "node:child_process";
@@ -61,8 +76,18 @@ function replay(log) {
 }
 // What a click on a button puts into the log.
 const written = (id) => (id === "clear" ? "c" : id.startsWith("leave-") ? "l" : `t ${id.slice(5)}`);
-const LOST = "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. Reload this page to join the new one.";
-const missedSentence = (k) => `You asked for a seat in “${SHIFTS[k][0]}” and do not hold one there: when your request reached the log the shift was full or you already held a seat, or the sheet was cleared after it.`;
+// The app's sentences, word for word, and the bound of a tab's queue (LeanUI.Sync.maxPending).
+const QUEUE = 500;
+const SAYS = {
+  lost: "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. The table below is what this tab last showed of the old one. Reload this page to join the new one.",
+  waiting: "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number.",
+  rule: "A visitor holds one seat at most: to take another one, leave yours first.",
+  offline: "This tab is offline: it sends nothing and takes no changes from the server. What you do here waits in this tab, and is sent once you switch it back on.",
+  paused: "This tab has stopped asking the server, after 3 minutes without input. Resume Any other button here that is not off resumes it too.",
+  full: (pending) => `This tab holds ${pending} changes that are not confirmed yet, and takes no more until some are.`,
+  missed: (k) => `You asked for a seat in “${SHIFTS[k][0]}” and do not hold one there: when your request reached the log the shift was full or you already held a seat, or the sheet was cleared after it.`,
+  status: (seen, pending, lost) => `Log entries this tab has read: ${seen}. Changes of yours that ${lost ? "were never confirmed" : "are not confirmed yet"}: ${pending}.`,
+};
 
 // ---- the server ----
 let server;
@@ -97,11 +122,11 @@ async function newProbe() {
   if (joined.status !== 200 || !/^\d+ \d+ \d+$/.test(joined.text)) throw new Error(`join was answered ${joined.status} ${joined.text}`);
   const log = [];
   let sent = 0;
-  // its next messages, numbered from the ones it has sent
-  const send = async (...texts) => {
+  // its next messages, numbered from the ones it has sent; the status they are answered with
+  const send = async (texts) => {
     const r = await post("sync", [`${epoch} ${id} ${secret} ${log.length} ${sent}`, ...texts.map(escape)].join("\n"));
-    if (r.status !== 200) throw new Error(`the probe's messages were answered ${r.status} ${r.text}`);
-    sent += texts.length;
+    if (r.status === 200) sent += texts.length;
+    return r.status;
   };
   // the log from where the probe is, until a reply brings nothing more
   const read = async () => {
@@ -126,11 +151,10 @@ let browser, probe;
 function LOOK() {
   const text = (sel) => document.querySelector(sel)?.textContent ?? null;
   return {
-    me: text("#me"), offline: text("#offline"), paused: text("#paused"), full: text("#full"), missed: text("#missed"),
-    hint: text("#seated") !== null,
+    me: text("#me"), rule: text("#rule"), offline: text("#offline"), paused: text("#paused"), full: text("#full"), missed: text("#missed"),
+    status: text("#status"), seen: Number(text("#seen")), pending: Number(text("#pending")),
     online: document.querySelector("#online")?.checked ?? null,
-    clearOff: document.querySelector("#clear").disabled,
-    seen: Number(text("#seen")), pending: Number(text("#pending")),
+    clear: { text: text("#clear"), off: document.querySelector("#clear").disabled },
     rows: [...document.querySelectorAll(".shifts tbody tr")].map((tr) => ({
       label: tr.querySelector("th").textContent,
       seats: [...tr.querySelectorAll(".seat")].map((s) => ({ text: s.textContent, taken: s.classList.contains("taken"), mine: s.classList.contains("mine") })),
@@ -151,7 +175,12 @@ function RECORD() {
   keep();
 }
 
-const joined = (page) => until("a tab to join", () => page.evaluate(() => /^You are Visitor \d+\.$/.test(document.querySelector("#me")?.textContent ?? "")));
+const says = (tab, sentence) => tab.page.evaluate((s) => document.querySelector("#me")?.textContent === s, sentence);
+// A tab has joined when it says who it is; from then on the test knows its number.
+async function joined(tab) {
+  await until(`${tab.label} to join`, () => tab.page.evaluate(() => /^You are Visitor \d+\.$/.test(document.querySelector("#me")?.textContent ?? "")));
+  Object.assign(tab, { id: Number((await tab.page.textContent("#me")).match(/\d+/)[0]), asked: null, sent: [] });
+}
 
 // A new tab in a browser context of its own. `hold`: its `join` request waits for this promise.
 // `clock`: the page's clock is Playwright's, which the test can run forward.
@@ -179,17 +208,19 @@ async function open(label, { hold, clock } = {}) {
   // the page sets it to its clock's time when the app has started: any value will do
   await until("the app to start", () => page.evaluate(() => window.__ready !== undefined));
   await page.evaluate(RECORD);
-  if (!hold) { await joined(page); tab.id = Number((await page.textContent("#me")).match(/\d+/)[0]); }
+  // the looks read the DOM; that the sheet is painted at all is asked here, once for each tab
+  if (!(await page.isVisible("#app .shifts"))) violations.push(`${label}: its sheet is not visible`);
+  if (!hold) await joined(tab);
   return tab;
 }
 
 // What is wrong with what a tab shows; and the sheet it shows, as visitor numbers per shift.
 function wrong(tab, v) {
   const out = [], sheet = [];
-  const lost = v.me === LOST, me = /^You are Visitor (\d+)\.$/.exec(v.me);
-  if (!lost && (me ? Number(me[1]) : null) !== tab.id) out.push(`it says ${JSON.stringify(v.me)}, and is Visitor ${tab.id}`);
+  const lost = v.me === SAYS.lost;
+  if (!lost && v.me !== (tab.id === null ? SAYS.waiting : `You are Visitor ${tab.id}.`)) out.push(`it says ${JSON.stringify(v.me)}, and is Visitor ${tab.id}`);
   // the program queues what a button sends only in a tab that has joined, with its log not lost and room in its queue
-  const canSend = tab.id !== null && !lost && v.full === null;
+  const canSend = tab.id !== null && !lost && v.pending < QUEUE;
   if (v.rows.length !== SHIFTS.length) return { out: [`it shows ${v.rows.length} shifts`], sheet };
   v.rows.forEach((row, k) => {
     const [label, cap] = SHIFTS[k], who = [];
@@ -210,25 +241,30 @@ function wrong(tab, v) {
   });
   const all = sheet.flat(), seated = all.includes(tab.id);
   if (new Set(all).size !== all.length) out.push(`a visitor is in two seats: ${JSON.stringify(sheet)}`);
-  // one button per shift: "Leave" where the visitor holds a seat, enabled if the tab can send; else
-  // "Take a seat", enabled only with a free seat, a visitor without a seat and a tab that can send
+  // the two buttons of a shift: "Take a seat" ("Full" in a full shift), on only with a free seat, a
+  // visitor without a seat and a tab that can send; "Leave", on only where the visitor holds a seat
   v.rows.forEach((row, k) => {
     const cap = SHIFTS[k][1], who = sheet[k];
-    const want = who.includes(tab.id)
-      ? { id: `leave-${k}`, text: "Leave", off: !canSend }
-      : { id: `take-${k}`, text: who.length < cap ? "Take a seat" : "Full", off: !(canSend && who.length < cap && !seated) };
-    if (!same(row.buttons, [want])) out.push(`shift ${k}: its button is ${JSON.stringify(row.buttons)}, not ${JSON.stringify(want)}`);
+    const want = [{ id: `take-${k}`, text: who.length < cap ? "Take a seat" : "Full", off: !(canSend && who.length < cap && !seated) },
+      { id: `leave-${k}`, text: "Leave", off: !(canSend && who.includes(tab.id)) }];
+    if (!same(row.buttons, want)) out.push(`shift ${k}: its buttons are ${JSON.stringify(row.buttons)}, not ${JSON.stringify(want)}`);
   });
-  if (v.clearOff !== !canSend) out.push(`"Clear the sheet" is ${v.clearOff ? "off" : "on"}`);
-  if (v.hint !== (canSend && seated)) out.push(`the hint about holding a seat is ${v.hint ? "there" : "missing"}`);
-  // the sentences: offline exactly while the switch is off, and no switch once the log is lost
-  if (lost ? v.online !== null || v.offline !== null || v.full !== null || v.paused !== null : (v.offline !== null) !== (v.online === false))
-    out.push(`the switch is ${v.online}, and it says ${JSON.stringify([v.offline, v.full, v.paused])}`);
-  if (v.full !== null && v.full !== `This tab holds ${v.pending} changes that are not confirmed yet, and takes no more until some are.`) out.push(`it says ${JSON.stringify(v.full)}`);
-  // the request that left its visitor without the seat: the tab's last click was a take, nothing
-  // of the tab is unconfirmed, and its visitor holds no seat in that shift
-  const missed = tab.asked !== null && tab.id !== null && !lost && v.pending === 0 && !sheet[tab.asked].includes(tab.id);
-  if (v.missed !== (missed ? missedSentence(tab.asked) : null)) out.push(`after asking for ${tab.asked}, with ${v.pending} unconfirmed, it says ${JSON.stringify(v.missed)}`);
+  if (!same(v.clear, { text: "Clear the sheet", off: !canSend })) out.push(`its clear button is ${JSON.stringify(v.clear)}`);
+  // the sentences: the rule and the last line always; the switch unless the log is lost; offline
+  // exactly while the switch is off; that it has stopped asking only while the switch is on (when,
+  // the scripted case says); that its queue is full exactly when it is
+  const sentences = {
+    rule: SAYS.rule, status: SAYS.status(v.seen, v.pending, lost),
+    online: lost ? null : !!v.online,
+    offline: v.online === false ? SAYS.offline : null,
+    paused: v.paused !== null && v.online === true ? SAYS.paused : null,
+    full: !lost && v.pending >= QUEUE ? SAYS.full(v.pending) : null,
+    // the request that left its visitor without the seat: the tab's last click was a take, nothing
+    // of the tab is unconfirmed, and its visitor holds no seat in that shift
+    missed: tab.asked !== null && tab.id !== null && !lost && v.pending === 0 && !sheet[tab.asked].includes(tab.id) ? SAYS.missed(tab.asked) : null,
+  };
+  for (const [name, want] of Object.entries(sentences))
+    if (v[name] !== want) out.push(`${name}: it shows ${JSON.stringify(v[name])}, not ${JSON.stringify(want)} (it last asked for ${tab.asked}, and has ${v.pending} unconfirmed)`);
   return { out, sheet };
 }
 
@@ -241,26 +277,40 @@ function judge(tab, v, when) {
 }
 const see = async (tab, when) => judge(tab, await tab.page.evaluate(() => window.__look()), when);
 
+// What the test knows of a click: what it wrote, and the shift its tab last asked for.
+function note(tab, id) {
+  tab.sent.push(written(id));
+  tab.asked = id.startsWith("take-") ? Number(id.slice(5)) : null;
+}
+
 // Click a button of the tab and look at the tab, in one step in the page: the click is queued and
 // shows at once. `pick` chooses among the enabled buttons that match; nothing enabled, no click.
 async function click(tab, selector, pick = 0) {
   const done = await tab.page.evaluate(([selector, pick]) => {
     const buttons = [...document.querySelectorAll(selector)].filter((b) => !b.disabled);
     if (buttons.length === 0) return null;
-    // the id is read before the click: the app may make this very element the shift's other button
-    const button = buttons[pick % buttons.length], id = button.id, before = Number(document.querySelector("#pending").textContent);
+    const button = buttons[pick % buttons.length], before = Number(document.querySelector("#pending").textContent);
     button.click();
-    return { id, before, v: window.__look() };
+    return { id: button.id, before, v: window.__look() };
   }, [selector, pick]);
   if (!done) return null;
-  tab.sent.push(written(done.id));
-  tab.asked = done.id.startsWith("take-") ? Number(done.id.slice(5)) : null;
+  note(tab, done.id);
   const v = judge(tab, done.v, `right after its click on ${done.id}`);
   const shown = done.id === "clear" ? v.sheet.flat().length === 0
     : tab.asked === null ? !v.sheet.flat().includes(tab.id) : v.sheet[tab.asked].includes(tab.id);
   if (v.pending !== done.before + 1 || !shown)
     violations.push(`${tab.label}: a click on ${done.id} left ${v.pending} unconfirmed after ${done.before}, and the sheet ${JSON.stringify(v.sheet)}`);
   return { id: done.id, ...v };
+}
+
+// Click a control with the pointer, once or twice in a row at the same place, and look at the tab.
+// Playwright scrolls the control into view and waits until it is visible, enabled and what the
+// pointer hits. The second click of a double click must do nothing (a take or a leave has
+// disabled its button) or undo the first (the switch): the test notes one click.
+async function point(tab, id, twice = false) {
+  await tab.page[twice ? "dblclick" : "click"](`#${id}`);
+  if (id !== "online" && id !== "resume") note(tab, id);
+  return see(tab, `after a ${twice ? "double " : ""}click on ${id} with the pointer`);
 }
 
 // Hold the tab's `sync` requests from now on: each waits until it is let through, or until all are.
@@ -276,7 +326,7 @@ async function hold(tab) {
   return held;
 }
 
-// The tab's offline switch.
+// The tab's offline switch, set in the page.
 const setOnline = (tab, on) => tab.page.evaluate((on) => { const box = document.querySelector("#online"); if (box.checked !== on) box.click(); }, on);
 
 // Wait until every one of the tabs is online, has read the whole log and has nothing unconfirmed.
@@ -294,9 +344,11 @@ async function settled(tabs, when) {
 
 // Then they show the same sheet: the replay of the log. And the log holds each tab's clicks, once
 // and in order.
+let checkpoints = 0;
 async function checkpoint(when, tabs) {
   const { log, views } = await settled(tabs, when);
   const sheet = replay(log);
+  checkpoints++;
   check(`${when}: every tab that is online, has read the whole log and has nothing unconfirmed shows the same sheet, the replay of the log`,
     views.every((v) => same(v.sheet, sheet)), { log: log.length, sheet, tabs: views.map((v) => v.sheet) });
   check(`${when}: the log holds each tab's clicks, once and in order`,
@@ -320,35 +372,38 @@ try {
   let sheet = await checkpoint("at the start", tabs);
   check("the sheet starts empty", sheet.flat().length === 0, sheet);
 
-  // ---- what no button sends: a visitor asks for a seat, for a second one, and for one in a shift
-  // that does not exist. It holds the first one, on every tab ----
-  await probe.send("t 1", "t 2", "t 9");
+  // ---- what no button sends: a visitor asks for a seat in a shift that does not exist, for a
+  // seat, and for a second one. It holds the one in the middle, on every tab ----
+  check("the room takes the three requests", (await probe.send(["t 9", "t 1", "t 2"])) === 200);
   sheet = await checkpoint("a visitor asked for three seats", tabs);
-  check("it holds the first of them, and no other", same(sheet, [[], [probe.id], [], []]), sheet);
+  check("it holds the first one that exists, and no other", same(sheet, [[], [probe.id], [], []]), sheet);
 
-  // ---- a take shows in the other tabs, after the seat that was taken before it ----
-  await click(A, "#take-1");
-  sheet = await checkpoint("A took a seat", tabs);
+  // ---- a take shows in the other tabs, after the seat that was taken before it. A double-clicks
+  // "Take a seat" with the pointer: it holds the seat, and the log has one take of it ----
+  await point(A, "take-1", true);
+  sheet = await checkpoint("A took a seat, with a double click", tabs);
   check("A's seat is on every tab, behind the one taken before it", same(sheet, [[], [probe.id, A.id], [], []]), sheet);
-  await probe.send("l");
+  await probe.send(["l"]);
   sheet = await checkpoint("the visitor left its seat", tabs);
   check("only A's seat is left", same(sheet, [[], [A.id], [], []]), sheet);
 
-  // ---- the offline switch: B's change waits in B, B reads nothing, and the change is sent when B is back ----
-  await B.page.evaluate(() => { document.querySelector("#online").__kept = document.querySelector(".shifts").__kept = true; });
-  await setOnline(B, false);
-  const before = await see(B, "switched offline");
-  check("the sentence that appears above them leaves the switch and the table the elements they were (a control keeps the focus)",
-    await B.page.evaluate(() => document.querySelector("#online").__kept === true && document.querySelector(".shifts").__kept === true));
+  // ---- the offline switch, with the pointer. A double click leaves the tab online with nothing to
+  // send. After one click B's change waits in B, B reads nothing, and the change is sent when B is
+  // back. Meanwhile A double-clicks "Leave": it holds no seat, and the log has one leave of it ----
+  const twice = await point(B, "online", true);
+  check("a double click on the switch leaves the tab online, and nothing waits in it", twice.online === true && twice.pending === 0, [twice.online, twice.pending]);
+  const before = await point(B, "online");
+  check("after one click the tab says that it is offline, and the switch has kept the focus",
+    before.offline !== null && await B.page.evaluate(() => document.activeElement?.id === "online"), before.offline);
   await click(B, "#take-2");
-  await click(A, "#leave-1");
-  sheet = await checkpoint("A left while B was offline", [A, C]);
+  await point(A, "leave-1", true);
+  sheet = await checkpoint("A left, with a double click, while B was offline", [A, C]);
   check("neither A's old seat nor B's unsent one is on the tabs that are online", sheet.flat().length === 0, sheet);
   const offline = await see(B, "offline");
-  check("offline, B says so, shows its own seat and one unconfirmed change, and has read nothing since: it still shows the seat A left",
-    offline.offline !== null && offline.pending === 1 && same(offline.sheet, [[], [A.id], [B.id], []]) && offline.seen === before.seen,
+  check("offline, B shows its own seat and one unconfirmed change, and has read nothing since: it still shows the seat A left",
+    offline.pending === 1 && same(offline.sheet, [[], [A.id], [B.id], []]) && offline.seen === before.seen,
     { ...offline, rows: undefined, before: before.seen });
-  await setOnline(B, true);
+  await point(B, "online");
   sheet = await checkpoint("B is back online", tabs);
   check("B's seat reached every tab", same(sheet, [[], [], [B.id], []]), sheet);
 
@@ -363,18 +418,18 @@ try {
   check("exactly one of them holds it", sheet[0].length === 1 && sheet.flat().length === 2, sheet);
   const [won, lost] = [await see(winner, "holds the last seat"), await see(loser, "did not get the last seat")];
   check("the other one is told that its request left it without the seat, and the one who holds it is not",
-    lost.missed === missedSentence(0) && won.missed === null, [lost.missed, won.missed]);
+    lost.missed === SAYS.missed(0) && won.missed === null, [lost.missed, won.missed]);
   await click(loser, "#take-3");
   sheet = await checkpoint("the one without the seat took another", tabs);
   check("and is no longer told so", (await see(loser, "took another seat")).missed === null && sheet[3][0] === loser.id, sheet);
 
-  // ---- a clear empties every tab's sheet; the two who had asked for their seats are told ----
-  await click(B, "#clear");
+  // ---- a clear, with the pointer, empties every tab's sheet; the two who had asked for their seats are told ----
+  await point(B, "clear");
   sheet = await checkpoint("B cleared the sheet", tabs);
   const cleared = [await see(winner, "after the clear"), await see(loser, "after the clear"), await see(B, "after its clear")];
   check("a clear empties every tab's sheet", sheet.flat().length === 0 && cleared.every((v) => v.sheet.flat().length === 0), sheet);
   check("the tabs whose last click asked for a seat say that they do not hold it; the tab that cleared says nothing",
-    same(cleared.map((v) => v.missed), [missedSentence(0), missedSentence(3), null]), cleared.map((v) => v.missed));
+    same(cleared.map((v) => v.missed), [SAYS.missed(0), SAYS.missed(3), null]), cleared.map((v) => v.missed));
 
   // ---- a request is not called missed while it is unconfirmed. C's requests are held. A takes the
   // Door; C, which has not read that, asks for the Door too. C's request from before its click is
@@ -392,7 +447,7 @@ try {
     { before: unread?.sheet, sheet: unconfirmed.sheet, pending: unconfirmed.pending, missed: unconfirmed.missed });
   held.release();
   await checkpoint("C's request reached the log", tabs);
-  check("once the request is confirmed, it is told", (await see(C, "its request is confirmed")).missed === missedSentence(0));
+  check("once the request is confirmed, it is told", (await see(C, "its request is confirmed")).missed === SAYS.missed(0));
 
   // ---- seeded random clicks; A's and B's offline switches flap at different paces ----
   let state = SEED >>> 0;
@@ -428,8 +483,11 @@ try {
     count.clicks > CLICKS / 2 && count.whileOffline > 0 && count.clears > 0, count);
   results.random = count;
 
-  // ---- a fourth tab joins at the end, replays the whole log from the start, and shows the same sheet ----
-  for (const tab of [A, B]) if (!sheet.flat().includes(tab.id)) await click(tab, ".shifts button");
+  // ---- a fourth tab joins at the end, replays the whole log from the start, and shows the same
+  // sheet. First A and B take seats in two shifts, if they hold none: whatever the random clicks
+  // left, each of the two shifts has a free seat for them, or two seats are held already ----
+  if (!sheet.flat().includes(A.id)) await click(A, "#take-1");
+  if (!sheet.flat().includes(B.id)) await click(B, "#take-2");
   sheet = await checkpoint("before the fourth tab", tabs);
   check("there is something to show: two seats are held", sheet.flat().length >= 2, sheet);
   const D = await open("D");
@@ -442,11 +500,9 @@ try {
   const E = await open("E", { hold: new Promise((r) => (release = r)) });
   const waiting = await see(E, "not joined yet");
   check("a tab that has not joined yet says so, and every button is off",
-    waiting.me === "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number." &&
-      waiting.clearOff && waiting.rows.every((r) => r.buttons.every((b) => b.off)), waiting.me);
+    waiting.me === SAYS.waiting && waiting.clear.off && waiting.rows.every((r) => r.buttons.every((b) => b.off)), waiting.me);
   release();
-  await joined(E.page);
-  E.id = Number((await E.page.textContent("#me")).match(/\d+/)[0]);
+  await joined(E);
   tabs.push(E);
 
   // ---- the queue of unconfirmed changes is bounded: offline, E clicks until nothing is enabled ----
@@ -456,34 +512,51 @@ try {
     for (let b; ids.length < 600 && (b = document.querySelector(".shifts button:not(:disabled)")); b.click()) ids.push(b.id);
     return ids;
   });
-  E.sent.push(...queued.map(written));
-  E.asked = queued.at(-1).startsWith("take-") ? Number(queued.at(-1).slice(5)) : null;
+  for (const id of queued) note(E, id);
   const full = await see(E, "its queue is full");
   check("offline, a tab queues 500 changes, then says that it takes no more, and every button is off",
-    queued.length === 500 && full.pending === 500 && full.full !== null && full.clearOff && full.rows.every((r) => r.buttons.every((b) => b.off)),
+    queued.length === QUEUE && full.pending === QUEUE && full.full !== null && full.clear.off && full.rows.every((r) => r.buttons.every((b) => b.off)),
     { queued: queued.length, pending: full.pending, full: full.full });
   await setOnline(E, true);
   await checkpoint("the tab with the full queue is back online", tabs);
-  check("and back online, all 500 are confirmed", (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === 500);
+  check("and back online, all 500 are confirmed", (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === QUEUE);
 
-  // ---- three minutes without input: the tab stops asking and says so; "Resume" makes it ask again.
-  // The page's clock is run forward, which takes about a second. That clock also runs on by itself
-  // (seen in Chromium), so the two looks are half a minute before the three minutes and ten seconds
-  // after them ----
+  // ---- three minutes without input: the tab stops asking and says so. The page's clock is
+  // Playwright's, run forward here. It also runs on by itself (seen in Chromium), so the looks are
+  // well before and well after the three minutes. First F asks for a seat and B clears the sheet:
+  // from then on F is told that it holds no seat there, whatever it does below ----
   const F = await open("F", { clock: true });
+  tabs.push(F);
+  await click(F, "[id^=take-]");
+  await point(B, "clear");
+  await checkpoint("B cleared the sheet after F had asked for a seat", tabs);
   await F.page.clock.runFor(150000);
   const awake = await see(F, "150 s without input");
   await F.page.clock.runFor(40000);
-  const paused = await see(F, "190 s without input"), asks = F.posts.sync;
+  const paused = await see(F, "190 s without input");
+  let asks = F.posts.sync;
   await F.page.clock.runFor(10000);
   check("after three minutes without input a tab says that it has stopped asking, and asks nothing in the next ten seconds",
-    awake.paused === null && F.posts.sync === asks &&
-      paused.paused === "This tab has stopped asking the server, after 3 minutes without input. Resume Any other button here, or the switch below, resumes it too.",
+    awake.paused === null && paused.paused === SAYS.paused && F.posts.sync === asks,
     { awake: awake.paused, paused: paused.paused, asked: F.posts.sync - asks });
-  await F.page.evaluate(() => document.querySelector("#resume").click());
+  // one click on its switch does not make it ask: the tab is offline then, and says that
+  await setOnline(F, false);
+  const dark = await see(F, "stopped, then switched off");
+  await F.page.clock.runFor(190000);
+  const still = await see(F, "switched off for 190 s");
+  check("one click on the switch of a tab that has stopped asking takes it offline: it says that, and asks nothing, also three minutes later",
+    dark.offline !== null && dark.paused === null && still.paused === null && F.posts.sync === asks,
+    { offline: dark.offline, paused: [dark.paused, still.paused], asked: F.posts.sync - asks });
+  // switched back on it asks again; three minutes later it has stopped again, and "Resume" makes it ask
+  await setOnline(F, true);
+  await until("the tab that is switched back on to ask", () => F.posts.sync > asks);
+  await F.page.clock.runFor(190000);
+  const again = await see(F, "190 s without input, again");
+  asks = F.posts.sync;
+  const resumed = await point(F, "resume");
   await until("the resumed tab to ask", () => F.posts.sync > asks);
-  // its timer starts again with the click, so the next tick is a second away
-  check("a click on Resume makes it ask again, at once", F.posts.sync === asks + 1 && (await see(F, "resumed")).paused === null, F.posts.sync - asks);
+  check("switched back on, the tab asks again and stops again three minutes later; a click on Resume makes it ask, and it no longer says that it has stopped",
+    again.paused === SAYS.paused && resumed.paused === null, [again.paused, resumed.paused]);
 
   // ---- every sheet any tab showed, also between the looks ----
   let shown = 0;
@@ -503,7 +576,7 @@ try {
     const file = path.join(ROOT, href.slice(REPO.length));
     if (!href.startsWith(REPO) || !fs.existsSync(file)) return true;
     const source = fs.readFileSync(file, "utf8");
-    return !names.every((name) => new RegExp(file.endsWith(".lean") ? `\\b(theorem|def)\\s+([\\w.]+\\.)?${name.split(".").at(-1)}\\b` : `\\b${name}\\b`).test(source));
+    return !names.every((name) => new RegExp(file.endsWith(".lean") ? `\\b(theorem|def|structure)\\s+([\\w.]+\\.)?${name.split(".").at(-1)}\\b` : `\\b${name}\\b`).test(source));
   });
   const unbacked = await A.page.$$eval("#known li, #known p", (items) => items.filter((e) => !e.querySelector("a")).map((e) => e.textContent.trim().slice(0, 60)));
   check("the page's panel: every link leads to a file of the repository that has the names quoted, and every paragraph and item has a link", cited.length > 10 && stale.length === 0 && unbacked.length === 0, { stale, unbacked });
@@ -519,24 +592,37 @@ try {
   expectFailures = true;
   await stopServer();
   await startServer();
-  for (const tab of tabs) await until(`${tab.label} to say that its sheet is gone`, () => tab.page.evaluate((lost) => document.querySelector("#me").textContent === lost, LOST));
+  for (const tab of tabs) await until(`${tab.label} to say that its sheet is gone`, () => says(tab, SAYS.lost));
   const gone = [];
   for (const tab of tabs) gone.push(await see(tab, "after the server was restarted"));
   check("after a restart of the server every tab says that its sheet is gone, has no switch, and every button is off",
-    gone.every((v) => v.me === LOST && v.online === null && v.clearOff && v.rows.every((r) => r.buttons.every((b) => b.off))), gone.map((v) => v.me));
+    gone.every((v) => v.me === SAYS.lost && v.online === null && v.clear.off && v.rows.every((r) => r.buttons.every((b) => b.off))), gone.map((v) => v.me));
   const fresh = await newProbe();
   check("the new server's log is empty: nothing of the old tabs reached it", fresh.epoch !== probe.epoch && (await fresh.read()).length === 0);
   // a reload joins the new sheet, as the sentence says
   await A.page.reload();
-  await joined(A.page);
-  Object.assign(A, { id: Number((await A.page.textContent("#me")).match(/\d+/)[0]), asked: null, sent: [] });
-  const again = await see(A, "reloaded");
-  check("a reload joins the new, empty sheet as a new visitor", again.sheet.flat().length === 0 && A.id !== fresh.id && again.online === true, again.me);
+  await joined(A);
+  const again2 = await see(A, "reloaded");
+  check("a reload joins the new, empty sheet as a new visitor", again2.sheet.flat().length === 0 && A.id !== fresh.id && again2.online === true, again2.me);
+
+  // ---- the limits the page names, which are the room's defaults (LeanUI.Sync.Limits). A log takes
+  // 10,000 entries: the next one is refused and starts the sheet over, and the tab that had joined
+  // it says that it is gone. A sheet has 1,000 visitors: the join after them starts a new one ----
+  const filled = [];
+  for (let i = 0; i < 51; i++) filled.push(await fresh.send(i < 50 ? Array(200).fill("l") : ["l"]));
+  await until("the reloaded tab to say that its sheet is gone", () => says(A, SAYS.lost));
+  check("a log takes 10,000 entries; the next one is answered 409 and starts the sheet over, and the tab says that its sheet is gone",
+    same(filled, [...Array(50).fill(200), 409]), filled);
+  const visitors = [];
+  for (let i = 0; i < 1001; i++) visitors.push((await post("join", "")).text.split(" "));
+  check("a sheet has 1,000 visitors: the join after the 1,000th is the first visitor of a new sheet",
+    visitors[999][0] === "1000" && visitors[999][2] === visitors[0][2] && visitors[1000][0] === "1" && visitors[1000][2] !== visitors[0][2],
+    [0, 999, 1000].map((i) => [visitors[i][0], visitors[i][2]]));
   check("after the restart: no page error, and no error of the runtime's own in the console", errors.length === 0, errors.slice(0, 5));
 
-  check(`every look at a tab (${looks}): a valid sheet, the tab's own seat marked, every button and every sentence as the sheet it shows requires`,
+  check(`every look at a tab (${looks}): a valid sheet, the tab's own seat marked, every button and every sentence that depends on the tab's state as the sheet it shows requires`,
     violations.length === 0, violations.slice(0, 8));
-  results.looks = looks;
+  Object.assign(results, { looks, checkpoints });
 } catch (e) {
   failure = e;
 } finally {

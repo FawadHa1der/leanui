@@ -104,8 +104,8 @@ clear. With it the page can say that a request left its visitor without the seat
 What the view decides is in three pure functions, `canSend`, `row` and `missed`, and the view
 reads the sheet through `row` and `missed` only (`view_reads` in `examples/TogetherProofs.lean`).
 That module has theorems about their values for the sheet the program shows after every list of
-its messages. That a browser draws those values is not proved: `tests/browser/together.mjs`
-checks it. -/
+its messages. That the DOM a browser builds holds those values is not proved:
+`tests/browser/together.mjs` checks it. -/
 
 inductive Ui where
   | take (k : Nat)
@@ -155,10 +155,12 @@ def row (st : Sync.Status) (s : Seats.State) (k : Nat) : Row :=
     canLeave := canSend st && mine }
 
 /-- The shift this tab's visitor last asked for (`asked`), if they hold no seat in it and nothing
-of the tab is pending. Then the request has been confirmed to the tab as an entry of the log it
-replays, and did not leave its visitor a seat there. Why not is `take_missed` in
-`examples/TogetherProofs.lean`: the shift was full or the visitor already held a seat when the
-request was applied, or a later entry cleared the sheet. -/
+of the tab is pending (`missed_spec` in `examples/TogetherProofs.lean`). This is a function of the
+local state, the sheet and the status: it knows nothing of a log. In the model with one honest log
+(`LeanUI.Sync.Sys.nothing_lost`), and for a click the program queued, the request is then an entry
+of the log the tab has replayed, and did not leave its visitor a seat there. Why not is
+`take_missed`: the shift was full or the visitor already held a seat when the request was applied,
+or a later entry cleared the sheet. -/
 def missed (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Option Nat :=
   asked.filter fun k => st.pending == 0 && !st.lost && st.id.isSome && !(row st s k).mine
 
@@ -179,21 +181,42 @@ def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
     </td>
     <td class="count">{r.who.length} of {r.cap}</td>
     <td class="act">
-      {if r.mine then <button id={s!"leave-{k}"} disabled={!r.canLeave} onClick={.ui .leave}>Leave</button>
-       else <button id={s!"take-{k}"} disabled={!r.canTake} onClick={.ui (.take k)}>{if r.who.length < r.cap then "Take a seat" else "Full"}</button>}
+      <button id={s!"take-{k}"} disabled={!r.canTake} onClick={.ui (.take k)}>{if r.who.length < r.cap then "Take a seat" else "Full"}</button>{" "}
+      <button id={s!"leave-{k}"} disabled={!r.canLeave} onClick={.ui .leave}>Leave</button>
     </td>
   </tr>
 
-/-- The sentences come and go. Every child has a key, so that the table and the switch stay the
-elements they are when a sentence appears above them, and a control keeps the focus. -/
+/-- Every control is above, or beside, what its own click changes in size: "Clear the sheet" is
+above the table, the two buttons of a shift are in places of their own beside its seats (the
+page's stylesheet gives the table fixed columns), and the switch is above the sentences that come
+and go. So a click moves no control, and the second click of a double click lands on the control
+that took the first; by then a take or a leave has disabled its button. That is the intent of
+this order: `tests/browser/together.mjs` double-clicks a take, a leave and the switch with the
+pointer, at one window size. Every child has a key, so that each stays the element it is when a
+sentence comes or goes. -/
 def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
   <section class="sheet">
     <p key="me" id="me" class:state={st.lost}>
-      {if st.lost then "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. Reload this page to join the new one."
+      {if st.lost then "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. The table below is what this tab last showed of the old one. Reload this page to join the new one."
        else match st.id with
          | none => "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number."
          | some i => s!"You are {visitor i}."}
+    </p>
+    <p key="clear" class="clear">
+      <button id="clear" disabled={!canSend st} onClick={.ui .clear}>Clear the sheet</button>{" "}
+      for everybody. A visitor is a tab, so the seat of a tab that was closed stays taken until
+      somebody clears the sheet.
+    </p>
+    <table key="shifts" class="shifts">
+      <thead><tr><th scope="col">Shift</th><th scope="col">Seats</th><th scope="col">Taken</th><th /></tr></thead>
+      <tbody>{...(rows.map fun (k, r) => shiftRow st.id k r).toArray}</tbody>
+    </table>
+    <p key="rule" id="rule" class="hint">A visitor holds one seat at most: to take another one, leave yours first.</p>
+    <p key="switch" class="switch" if={!st.lost}>
+      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>.{" "}
+      This switch is the tab's own, not your network. Switch it off, do something, and switch it
+      back: what you did waits in this tab and is sent then.
     </p>
     <p key="offline" id="offline" class="state" if={!st.online && !st.lost}>
       This tab is offline: it sends nothing and takes no changes from the server. What you do
@@ -202,7 +225,7 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
     <p key="paused" id="paused" class="state" if={st.paused && st.online && !st.lost}>
       This tab has stopped asking the server, after {Sync.idleMs / 60000} minutes without input.{" "}
       <button id="resume" onClick={.ui .resume}>Resume</button>{" "}
-      Any other button here, or the switch below, resumes it too.
+      Any other button here that is not off resumes it too.
     </p>
     <p key="full" id="full" class="state" if={st.full && !st.lost}>
       This tab holds {st.pending} changes that are not confirmed yet, and takes no more until some are.
@@ -212,26 +235,10 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
         You asked for a seat in “{label k}” and do not hold one there: when your request reached
         the log the shift was full or you already held a seat, or the sheet was cleared after it.
       </p>}
-    <table key="shifts" class="shifts">
-      <thead><tr><th scope="col">Shift</th><th scope="col">Seats</th><th scope="col">Taken</th><th /></tr></thead>
-      <tbody>{...(rows.map fun (k, r) => shiftRow st.id k r).toArray}</tbody>
-    </table>
-    <p key="seated" id="seated" class="hint" if={canSend st && rows.any (·.2.mine)}>
-      You hold a seat. To take another one, leave it first: nobody holds two.
-    </p>
-    <p key="clear" class="clear">
-      <button id="clear" disabled={!canSend st} onClick={.ui .clear}>Clear the sheet</button>{" "}
-      for everybody. A visitor is a tab, so the seat of a tab that was closed stays taken until
-      somebody clears the sheet.
-    </p>
-    <p key="switch" class="switch" if={!st.lost}>
-      <label><input id="online" type="checkbox" checked={st.online} onCheck={.online} />{" "}online</label>.{" "}
-      This switch is the tab's own, not your network. Switch it off, do something, and switch it
-      back: what you did waits in this tab and is sent then.
-    </p>
     <p key="status" id="status">
       Log entries this tab has read: <span id="seen">{st.seen}</span>.{" "}
-      Changes of yours that are not confirmed yet: <span id="pending">{st.pending}</span>.
+      {if st.lost then "Changes of yours that were never confirmed: " else "Changes of yours that are not confirmed yet: "}
+      <span id="pending">{st.pending}</span>.
     </p>
   </section>
 
