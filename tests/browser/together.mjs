@@ -96,22 +96,31 @@ async function startServer() {
   server = spawn(path.join(ROOT, ".lake/build/bin/leanui-site"), ["--port", String(PORT), "--quiet"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
   // ready when it answers (its stdout is block-buffered in a pipe, so no banner to wait for)
   for (let i = 0; ; i++) {
-    try { if ((await fetch(BASE)).ok) return; } catch {}
+    try { if ((await fetch(BASE, { signal: AbortSignal.timeout(2000) })).ok) return; } catch {}
     if (i > 200 || server.exitCode !== null) throw new Error("leanui-site did not start");
     await sleep(100);
   }
 }
+// Stop the server: SIGTERM, and SIGKILL if it has not exited ten seconds later. That happens. With
+// a request in flight at the signal, leanui-site sometimes closes its listener and then neither
+// answers that request nor exits: seen once in some eighty runs of this test, and in 3 of 40 rounds
+// with six plain sockets that sent requests one after another. The restart below needs the
+// process gone, not a clean exit.
+let killed = 0;
 async function stopServer() {
-  if (!server || server.exitCode !== null || server.signalCode !== null) return;
-  const gone = new Promise((r) => server.once("exit", r));
-  server.kill("SIGTERM");
+  const s = server;
+  if (!s || s.exitCode !== null || s.signalCode !== null) return;
+  const gone = new Promise((r) => s.once("exit", r));
+  s.kill("SIGTERM");
+  const kill = setTimeout(() => { killed++; s.kill("SIGKILL"); }, 10000);
   await gone;
+  clearTimeout(kill);
 }
 process.on("exit", () => { try { server?.kill("SIGKILL"); } catch {} });
 
 // ---- the test's own visitor: it reads the log, and sends the messages it is told to ----
 async function post(url, body) {
-  const r = await fetch(BASE + url, { method: "POST", body });
+  const r = await fetch(BASE + url, { method: "POST", body, signal: AbortSignal.timeout(30000) });
   return { status: r.status, text: await r.text() };
 }
 // a message as a field of a row (docs/SYNC.md, section 2), and back
@@ -640,6 +649,6 @@ try {
 
 const failed = checks.filter((c) => !c.ok);
 const ok = !failure && failed.length === 0;
-console.log(JSON.stringify({ ...results, passed: checks.length - failed.length, failed, violations: violations.slice(0, 8), errors: errors.slice(0, 8), threw: failure?.stack }, null, 1));
+console.log(JSON.stringify({ ...results, serversKilled: killed, passed: checks.length - failed.length, failed, violations: violations.slice(0, 8), errors: errors.slice(0, 8), threw: failure?.stack }, null, 1));
 console.log(ok ? "PASS" : "FAIL");
 process.exit(ok ? 0 : 1);
