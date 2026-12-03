@@ -7,8 +7,8 @@
 //
 // Every time the test looks at a tab it reads the sheet from the DOM and checks it (`wrong`): no
 // shift over its seats, nobody in two seats, the tab's own seat marked, and every button and every
-// sentence of the app that depends on the tab's state as the sheet the tab shows and the tab's own
-// clicks require, word for word. It reads the DOM, and counts a sentence or a seat only if the
+// sentence of the app that depends on the tab's state as the sheet the tab shows and what the test
+// did in it require, word for word. It reads the DOM, and counts a sentence or a seat only if the
 // browser says that it is shown (`checkVisibility`). Of where things are it asks, at every look,
 // that every control is shown, is what a pointer at its middle would hit, and is where it was when
 // the tab first showed the same seats: a sentence that comes or goes moves no control. Most clicks

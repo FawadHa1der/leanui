@@ -708,8 +708,9 @@ for one request at a time, so a click and a tick that fall together share a requ
 
 **How late a change shows** is measured in section 4 ("How late a change shows"); on the page
 itself, between two tabs in separate browser contexts, 796 of 800 clicks had shown in the other
-tab after at most 1.01 s and the other four after 1.20 to 1.23 s (CI machine, to be re-measured
-on the reference Mac).
+tab after at most 1.01 s and the other four after 1.20 to 1.23 s: three of them went out with
+their tab's next request, a second after the click, and one, by its round's record, was sent at
+once (CI machine, to be re-measured on the reference Mac).
 
 The log is in the server's memory: `docs/DEPLOY.md` says what that means for the site's
 container, and what the page can cost it at worst.
