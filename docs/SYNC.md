@@ -327,7 +327,7 @@ A server gets one request a second from every tab that is asking, whether anythi
 not. Where it was measured (CI machine, to be re-measured on the reference Mac), the native
 server spent about 2 ms of CPU on a `sync` request with nothing new, and 0.5 to 0.7 ms when it
 was confined to one CPU: at one request a second from each tab, a quarter of a core is used up
-by 105 to 135 tabs, or by about 430 to 540 with the server confined ("What polling costs a
+by about 105 to 135 tabs, or about 430 to 540 with the server confined ("What polling costs a
 server", at the end of this section).
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
@@ -447,8 +447,8 @@ confined to one CPU (`taskset -c 0`) it cost 0.5 to 0.7 ms in all fourteen round
 
 For a small server, at one request a second from each tab, which is what a tab sends while its
 user sends nothing: a quarter of a core, which is what the site's container has
-(`docs/DEPLOY.md`), is used up by 105 to 135 such tabs on four CPUs as above (100 clients took
-18.6 to 23.7 % of a core), and by about 430 to 540 with the server confined to one CPU (400
+(`docs/DEPLOY.md`), is used up by about 105 to 135 such tabs on four CPUs as above (100 clients
+took 18.6 to 23.7 % of a core), and by about 430 to 540 with the server confined to one CPU (400
 clients took 18.6 to 23.2 % of that CPU). How a vCPU of that container compares with a core of
 this machine was not measured, nor how many CPUs the container shows the process. What keeps the
 number down is the idle stop above: a tab that is left open stops asking.

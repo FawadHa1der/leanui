@@ -77,9 +77,9 @@ The randomized suites:
 * **lies**: the real program fed arbitrary messages: clicks, ticks, and responses of any status
   with bodies no honest sequencer would send (entries nobody logged, wrong ids, wrong starts).
   Only the sheet's rule is checked (that is all `Together.Proofs.program_ok` promises), and that
-  no response changes the id of a tab that has joined. Nearly every tab of this suite gives its
-  log up on the way (a `409` and a reply under another epoch are among the responses) and drops
-  every `sync` response from then on: the replies counted as applied are the ones before that.
+  no response changes the id of a tab that has joined. A tab that gives its log up on the way (a
+  `409` and a reply under another epoch are among the responses) drops every `sync` response
+  from then on, so the suite goes on with a new tab in its place.
 
 "The replay of the log" is computed by a fold written in this file (`replayFrom`), which takes
 each entry's own sender and shares only the sheet's `step` and `dec` with the code under test.
@@ -947,7 +947,9 @@ def lies (runs len : Nat) : SimM LieStats := do
         changed := st.changed + b2n (m'.syncs > m.syncs && (Together.app.shown m').seats != (Together.app.shown m).seats),
         fails := (st.fails.check (okB (Together.app.shown m')) "a tab shows an invalid sheet after a lie").check
           (!m.joined || (m'.joined && m'.client.id == m.client.id)) "a response changed the id of a tab that had joined" }
-      m := m'
+      -- a tab that has given its log up drops every `sync` response from then on (a fixed
+      -- scenario checks that): a new tab takes its place, so that the lies keep being applied
+      m := if m'.lost then (Together.program.init "").1 else m'
   return st
 
 end Prog
