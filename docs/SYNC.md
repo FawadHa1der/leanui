@@ -55,6 +55,7 @@ public import LeanUI
 public import LeanUI.Sync.App
 meta import LeanUI.Syntax                        -- for a view written as a template
 @[expose] public section
+open LeanUI Attr                                 -- `Sync.Machine` below is `LeanUI.Sync.Machine`
 ```
 
 ```lean
@@ -63,6 +64,8 @@ public import Together
 public import LeanUI.Proofs.Sync                 -- Machine.run_inv
 public import LeanUI.Proofs.SyncApp              -- Shared.shown_inv, Shared.after
 @[expose] public section
+namespace Together.Proofs
+open Together.Seats LeanUI.Sync                  -- `State`, `step`, `machine` of the sheet
 ```
 
 The definitions must be exposed (`@[expose]`). With the plain `public section` of the guide the
@@ -97,13 +100,13 @@ Rules for a machine, which nothing checks for you:
 * The step must make sense for any message from any sender. Whoever has joined can put any
   string into the log under their own id.
 
-**The codec** writes a message into the log and reads it back. A string that does not decode
-changes nothing (`Machine.wire`), so `dec` should refuse everything that is not a message. An
-encoded message may be any text of at most 1,000 bytes (`Proto.maxMsgBytes`); a longer one is
-never queued. Every tab runs `dec` on every entry of the log, whoever wrote it, so it should be
-cheap on any input (Together's does not read a shift number of more than three digits). Nothing
-proves that `dec` reads back what `enc` wrote; a message has the effect its user chose only if
-it does.
+**The codec** writes a message into the log (`enc : μ → String`) and reads it back
+(`dec : String → Option μ`). A string that does not decode changes nothing (`Machine.wire`), so
+`dec` should refuse everything that is not a message. An encoded message may be any text of at
+most 1,000 bytes (`Proto.maxMsgBytes`); a longer one is never queued. Every tab runs `dec` on
+every entry of the log, whoever wrote it, so it should be cheap on any input (Together's does
+not read a shift number of more than three digits). Nothing proves that `dec` reads back what
+`enc` wrote; a message has the effect its user chose only if it does.
 
 ```lean
 def codec : Sync.Codec Msg := { enc, dec }       -- "t 2", "l", "c"
@@ -129,7 +132,7 @@ any other LeanUI app.
 
 `Sync.Msg.online` is **the offline switch**: a control a view may offer (Together has a
 checkbox). It is not the browser's connection state. While it is off, the tab sends nothing and
-drops the replies that still arrive; what its user does stays pending.
+drops the `sync` replies that still arrive; what its user does stays pending.
 
 **The status** is what a view may show about the connection (`Sync.Status`):
 
@@ -266,7 +269,7 @@ happens at each is crude.
 | `maxBytes`: bytes of a request body | 2,400 | refused with `413`; nothing changes |
 | `maxMsgs`: messages in a request | 200 | refused with `413`; nothing changes |
 | `maxMsgBytes`: bytes of a request's messages together (as UTF-8, before escaping) | 1,000 | refused with `413`; nothing changes. So no log entry is longer than this |
-| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start` and says that the log goes on (`more`); the tab gets the next ones with its next request, which it sends at once |
+| `maxReply`: log entries in a reply | 500 | the reply carries the first 500 from the request's `start` and says that the log goes on (`more`); a tab to which the reply brought new entries asks for the next ones at once (section 4) |
 | `maxIds`: ids given out in an epoch | 1,000 | the next `join` starts the room over, and is its first id |
 | `maxLog`: log entries in an epoch | 10,000 | a request that would make the log longer appends nothing, starts the room over and gets `409` |
 
@@ -279,14 +282,14 @@ request can have (about 2,300 bytes; tested, not proved).
 
 A tab that opens reads the log in back-to-back round trips of up to 500 entries each, and shows
 an older sheet until it has all of it: a reply that was cut at 500 entries says that the log
-goes on, and the tab asks again at once; after the reply that says the log ends it asks no more
-until its next tick. In Chromium on localhost a new tab had a full log of 10,000 entries 0.24 to
-0.40 s after its page began to load when the entries had 3 bytes, and after 1.5 to 2.3 s when
-they had 1,000 bytes (10 MB in all); it had joined after 0.10 to 0.23 s (five and seven runs;
-CI machine, to be re-measured on the reference Mac; the slower runs were taken while other work
-was running on it). It made 20 `sync` requests in a row: in the six runs that recorded every
-reply, 19 replies of 500 entries said that the log goes on, the twentieth that it ends, and the
-next request was the next tick's.
+goes on, and the tab asks again at once; after the reply that says the log ends, a tab with
+nothing to send asks no more until its next tick. In Chromium on localhost a new tab had a full
+log of 10,000 entries 0.24 to 0.40 s after its page began to load when the entries had 3 bytes,
+and after 1.5 to 2.3 s when they had 1,000 bytes (10 MB in all); it had joined after 0.10 to
+0.23 s (five and seven runs; CI machine, to be re-measured on the reference Mac; the slower runs
+were taken while other work was running on it). It made 20 `sync` requests in a row: in the six
+runs that recorded every reply, 19 replies of 500 entries said that the log goes on, the
+twentieth that it ends, and the next request was the next tick's.
 
 A room that **starts over** takes the next epoch and drops its log and its ids. Every tab of the
 old epoch gets `409` at its next request, shows `lost` and stops; what it had pending never
@@ -315,70 +318,17 @@ the next one. A reply may be late or stale: the tab uses only the entries past w
 ignores a reply that would leave a gap.
 
 So a change that is in the log shows in another tab at that tab's next tick, up to a second
-later. Measured in Chromium against the native server on localhost, with all tabs in one browser
-context (one profile) and clicks at random moments (CI machine, to be re-measured on the
-reference Mac; other work was running on it during part of the runs): with three tabs (240
-clicks in five runs), the slower of the other two showed a click after 0.17 to 1.01 s (medians
-0.61 to 0.75 s); with nine tabs (480 clicks in six runs), the slowest of the other eight after
-0.69 to 1.01 s (medians 0.94 to 0.96 s) and the quickest after a median of 0.07 to 0.11 s. Five
-of these 720 clicks are left out of those ranges: they took 1.0 to 1.2 s to show in the first of
-the other tabs and 1.8 to 1.9 s in the last. Of 60 more clicks, between two tabs in separate
-contexts, none took longer than 1.00 s (medians 0.37 and 0.47 s). Nine tabs of one profile,
-opened one after another, each loaded in 18 to 85 ms and had joined after 85 to 238 ms.
+later. In Chromium on localhost, 715 of 720 clicks had shown in every other tab of their room
+after at most 1.01 s, and the other five after 1.8 to 1.9 s (CI machine, to be re-measured on
+the reference Mac; "How late a change shows", at the end of this section, has the runs, why a
+click can take two seconds, and what a longer round trip does).
 
-A click can take about two seconds: one that falls while its tab's own request is in flight is
-not sent at once but with that tab's next request, and that one waits for the next tick when the
-reply in between brings nothing new. One run recorded every tab's requests, and its slow click
-(one of 240) was such a click: it came about 3 ms after its tab's request of that tick had
-started, and went out with the next tick's request, 996 ms after the click. The other four were
-not recorded that way; their times fit the same case. On localhost a request is in flight for a
-few milliseconds of every second. Where a round trip takes longer, more clicks will have to
-wait; that was not measured.
-
-**What polling costs a server.** One request a second from every tab that is not paused, whether
-anything changed or not, and one for each shared message a user sends. Measured with three tabs
-of one profile (CI machine, to be re-measured on the reference Mac; the counts were the same in
-every round): while nobody clicked, each tab sent 30 requests in 30 s (four rounds). While the
-user of one tab clicked every two seconds, for 60 s, that tab sent 90 requests and each of the
-other two 60 (four rounds): one per tick, and one with each of the 30 clicks. With a click every
-second, the clicking tab sent 60 requests in 30 s and the others 30 each; with ten clicks a
-second, 330 and 30 (three rounds each).
-
-A tab that only listens asks once a second however fast the log grows, unless more than a full
-reply of entries (500) arrived since its last request. Measured on the same machine (CI machine,
-to be re-measured on the reference Mac): while a script appended about 170 entries a second, one
-per request, each of three listening tabs sent 17 or 18 requests in 17 s (two runs). While it
-appended as fast as the server answered, about 490 to 640 entries a second, each sent 13 to 17
-requests in 8 to 10 s (nine runs): its ticks, and one more after each reply that was cut at 500
-entries (6 to 8 such replies per tab in the five runs that recorded them). A tab makes more
-requests than these while it is behind by more than a reply, or has more to send than one
-request carried; the exact rule is "No request in a loop", below.
-
-With fifty clients that each asked once a second over a kept-alive connection, the native server
-spent 1.9 to 2.3 ms of CPU on a `sync` request with nothing new: 9 to 11 % of one core for the
-fifty, about a fifth of a percent per tab. With 200 such clients it spent 1.9 to 2.3 ms a
-request, 37 to 46 % of a core; when every request opened a new connection, 3.0 to 3.7 ms. Most
-of this is what the server spends to answer any request: under the first load a `GET` of a line
-of text took 1.4 to 1.5 ms and a `GET` of a static file 1.5 to 1.9 ms, while the room's own step
-on such a request, timed in a loop of its own, takes about 0.005 ms. Where the rest goes is in
-`docs/SERVER.md`, "CPU per request". The 1.3 ms given there is for a `GET` of a line of text
-from one client that asks again as soon as it is answered: under that load this server spent
-1.1 to 1.5 ms on such a `GET`, and 1.7 to 2.2 ms on a `sync` request.
-
-These figures are the server process's own CPU time on a machine with four CPUs, in rounds of 10
-to 20 s during which other work took less than half a CPU of that machine: five to eight rounds
-for each figure (CI machine, to be re-measured on the reference Mac). In busier rounds the fifty
-clients' `sync` request tended to cost less: 1.6 to 1.9 ms in six rounds with half a CPU to one
-and a half CPUs of other work, 0.8 ms in one round with three and a half. With the server
-confined to one CPU (`taskset -c 0`) it cost 0.5 to 0.7 ms in all fourteen rounds.
-
-For a small server, at one request a second from each tab, which is what a tab sends while its
-user sends nothing: a quarter of a core, which is what the site's container has
-(`docs/DEPLOY.md`), is used up by 105 to 135 such tabs on four CPUs as above (100 clients took
-19 to 24 % of a core), and by 430 to 540 with the server confined to one CPU (400 clients took
-19 to 23 % of that CPU). How a vCPU of that container compares with a core of this machine was
-not measured, nor how many CPUs the container shows the process. What keeps the number down is
-the idle stop below: a tab that is left open stops asking.
+A server gets one request a second from every tab that is asking, whether anything changed or
+not. Where it was measured (CI machine, to be re-measured on the reference Mac), the native
+server spent about 2 ms of CPU on a `sync` request with nothing new, and 0.5 to 0.7 ms when it
+was confined to one CPU: at one request a second from each tab, a quarter of a core is used up
+by 105 to 135 tabs, or by about 430 to 540 with the server confined ("What polling costs a
+server", at the end of this section).
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
 After that, a request follows a reply at once if and only if the reply brought the tab log
@@ -386,15 +336,15 @@ entries it did not have and there is more to do: the reply says that the log goe
 or the tab still has messages to send (the rest of a long queue, or what its user did while the
 request was in flight). So:
 
-* a tab that is behind reads the log in back-to-back round trips, and makes no request after
-  the reply that says the log ends;
+* a tab that is behind reads the log in back-to-back round trips, and the reply that says the
+  log ends is followed by a request only if the tab has messages to send;
 * a tab with a long queue sends it in back-to-back round trips (a room's reply to a request that
   carried messages holds entries the tab does not have);
 * a tab that only listens asks once per tick however fast the log grows, unless more than one
   full reply of entries arrived since its last request;
-* a shared message of a tab's own user costs that tab one request, sent at once, and no second
-  one: the reply that confirms it is followed by another only if the log goes on beyond it or
-  more messages wait;
+* a shared message of a tab's own user costs that tab at most one request: it goes out at once,
+  or with the tab's next request while one is in flight, and the reply that confirms it is
+  followed by another only if the log goes on beyond it or more messages wait;
 * a reply that brings the tab nothing new is never followed at once, whatever it says: an empty
   one, a stale one or one that arrives twice, an error, entries the tab already has.
 
@@ -405,8 +355,8 @@ in the tab (a keystroke in a draft field, say) starts no request. So after its f
 request, every request of a tab that is not paced by the timer or caused by its user is paid for
 by at least one new log entry, of which a room's log holds at most `maxLog`: a server that
 answers at once with nothing new, or with an error, is asked again at the pace of the timer, and
-once more for each of those inputs. A tab that is paused, or whose log is lost, issues no
-request at all. None of this is proved: when a request is issued is tested (section 5).
+once more for each of those inputs. A tab that is paused or switched off, or whose log is lost,
+issues no request at all. None of this is proved: when a request is issued is tested (section 5).
 
 **A request with no answer is given up** after 10 s (`giveUpMs`): the tab counts a failed
 request and asks again. The tab waits for one request at a time, so without this a connection
@@ -426,16 +376,91 @@ messages than a UI message sends, the first ones are queued.
 All these times are counted in ticks of the tab's timer. A browser that slows the timers of a
 background tab stretches them.
 
+### Measured: how late a change shows, what polling costs
+
+**How late a change shows.** Measured in Chromium against the native server on localhost, with
+all tabs in one browser context (one profile) and clicks at random moments (CI machine, to be
+re-measured on the reference Mac; other work was running on it during part of the runs): with
+three tabs (240 clicks in five runs), the slower of the other two showed a click after 0.17 to
+1.01 s (medians 0.61 to 0.75 s); with nine tabs (480 clicks in six runs), the slowest of the
+other eight after 0.69 to 1.01 s (medians 0.94 to 0.96 s) and the quickest after a median of
+0.07 to 0.11 s. Five of these 720 clicks are left out of those ranges: they took 1.0 to 1.2 s
+to show in the first of the other tabs and 1.8 to 1.9 s in the last. Of 60 more clicks, between
+two tabs in separate contexts, none took longer than 1.00 s (medians 0.37 and 0.47 s). Nine
+tabs of one profile, opened one after another, each loaded in 18 to 85 ms and had joined after
+85 to 238 ms.
+
+A click can take about two seconds: one that falls while its tab's own request is in flight is
+not sent at once but with that tab's next request, and that one waits for the next tick when the
+reply in between brings nothing new. One run recorded every tab's requests, and its slow click
+(one of 240) was such a click: it came about 3 ms after its tab's request of that tick had
+started, and went out with the next tick's request, 996 ms after the click. The other four were
+not recorded that way; their times fit the same case. On localhost a request is in flight for a
+few milliseconds of every second. Where a round trip takes longer, more clicks have to wait.
+Measured in Chromium between two tabs in separate contexts, with every `sync` request of both
+tabs held in the test harness before it went on to the server (120 clicks a setting, in two
+runs of 60; CI machine, to be re-measured on the reference Mac): held for 100 ms, 13 clicks
+waited 0.89 to 1.00 s for their tab's next request and showed in the other tab after 1.20 to
+1.32 s; held for 300 ms, 39 clicks waited 0.69 to 1.00 s and showed after 1.14 to 1.44 s, which
+was the longest any click took; with no hold, one click waited.
+
+**What polling costs a server.** One request a second from every tab that is asking, whether
+anything changed or not, and at most one more for each shared message a user sends. Measured
+with three tabs of one profile (CI machine, to be re-measured on the reference Mac; the counts
+were the same in every round): while nobody clicked, each tab sent 30 requests in 30 s (four
+rounds). While the user of one tab clicked every two seconds, for 60 s, that tab sent 90
+requests and each of the other two 60 (four rounds): one per tick, and one with each of the 30
+clicks. With a click every second, the clicking tab sent 60 requests in 30 s and the others 30
+each; with ten clicks a second, 330 and 30 (three rounds each).
+
+A tab that only listens asks once a second however fast the log grows, unless more than a full
+reply of entries (500) arrived since its last request. Measured on the same machine (CI machine,
+to be re-measured on the reference Mac): while a script appended about 170 entries a second, one
+per request, each of three listening tabs sent 17 or 18 requests in 17 s (two runs). While it
+appended as fast as the server answered, about 490 to 640 entries a second, each sent 13 to 17
+requests in 8 to 10 s (nine runs): its ticks, and one more after each reply that was cut at 500
+entries (6 to 8 such replies per tab in the five runs that recorded them). A tab makes more
+requests than these while it is behind by more than a reply, or has more to send than one
+request carried; the exact rule is "No request in a loop", above.
+
+With fifty clients that each asked once a second over a kept-alive connection, the native server
+spent 1.9 to 2.3 ms of CPU on a `sync` request with nothing new: 9 to 11 % of one core for the
+fifty, about a fifth of a percent per tab. With 200 such clients it spent 1.9 to 2.3 ms a
+request, 37 to 46 % of a core; with fifty clients whose every request opened a new connection,
+3.0 to 3.7 ms. Most of this is what the server spends to answer any request: under the first
+load a `GET` of a line of text took 1.4 to 1.5 ms and a `GET` of a static file 1.5 to 1.9 ms,
+while the room's own step on such a request, timed in a loop of its own, takes about 0.005 ms.
+Where the rest goes is in `docs/SERVER.md`, "CPU per request". The 1.3 ms given there is for a
+`GET` of a line of text from one client that asks again as soon as it is answered: under that
+load this server spent 1.1 to 1.5 ms on such a `GET`, and 1.7 to 2.2 ms on a `sync` request.
+
+These figures are the server process's own CPU time on a machine with four CPUs, in rounds of 10
+to 20 s during which other work took less than half a CPU of that machine: five to eight rounds
+for each figure (CI machine, to be re-measured on the reference Mac). In busier rounds the fifty
+clients' `sync` request tended to cost less: 1.6 to 1.9 ms in six rounds with half a CPU to one
+and a half CPUs of other work, 0.8 ms in one round with three and a half. With the server
+confined to one CPU (`taskset -c 0`) it cost 0.5 to 0.7 ms in all fourteen rounds.
+
+For a small server, at one request a second from each tab, which is what a tab sends while its
+user sends nothing: a quarter of a core, which is what the site's container has
+(`docs/DEPLOY.md`), is used up by 105 to 135 such tabs on four CPUs as above (100 clients took
+18.6 to 23.7 % of a core), and by about 430 to 540 with the server confined to one CPU (400
+clients took 18.6 to 23.2 % of that CPU). How a vCPU of that container compares with a core of
+this machine was not measured, nor how many CPUs the container shows the process. What keeps the
+number down is the idle stop above: a tab that is left open stops asking.
+
 ### Left out: long poll
 
 A second transport was built, measured and left out: long poll, a waiting request that the
-server held until the log grew, with which a click showed in another tab after 30 to 105 ms. It
-keeps one connection busy per tab, and over HTTP/1.1, which the native server speaks, a browser
-opens about six connections to a host for all tabs of a profile. Measured in Chromium on
-localhost (CI machine, at the commit named below): with six such tabs of one profile every click
-took about 4.7 s to show in another tab, and with seven, one click of 24 took 9.6 s; an eighth
-tab did not load at all within two minutes, in three runs of three. The code last existed at
-commit `d3034869517376d1bb95a82411e7add4216cea59`.
+server held until the log grew. It keeps one connection busy per tab, and over HTTP/1.1, which
+the native server speaks, a browser opens about six connections to a host for all tabs of a
+profile. Measured in Chromium on localhost (CI machine), with the code of the commit named
+below: with five such tabs of one profile a click showed in another tab after 30 to 105 ms;
+with six, every click took about 4.7 s, and with seven, every click but the first of each run;
+an eighth tab had not loaded after one to two minutes, in three runs of three. Three commits
+earlier, before a change to when a tab issued its requests, one click of 24 with seven tabs had
+taken 9.6 s, and an eighth tab had not loaded within two minutes, in three runs of three. The
+code last existed at commit `d3034869517376d1bb95a82411e7add4216cea59`.
 
 ## 5. What is proved, tested and trusted
 
@@ -499,8 +524,10 @@ and answers with the model's slices, after any list of submissions.
 ### Proved about the room and the format, each on its own
 
 `LeanUI.Proofs.SyncRoom`, for every state of a room, every body and every setting of the limits.
-These are about what the room's functions answer and the state they leave. The lists of requests
-are folds of `Room.step`, the function the route applies.
+Where a row names the room's invariant, the theorem assumes it; by `Room.inv_run` (last row) a
+room that started as a new one has it after every list of requests. These are about what the
+room's functions answer and the state they leave. The lists of requests are folds of
+`Room.step`, the function the route applies.
 
 | Theorem | Statement |
 |---|---|
@@ -509,7 +536,7 @@ are folds of `Room.step`, the function the route applies.
 | `Room.accept_more` | The reply to an accepted request says `more` exactly when the room's log, after the request's own messages were appended, is longer than the reply's `start` plus the number of entries the reply carries. For every state and every request. What a tab does with `more` is not in any theorem. |
 | `Room.join_fresh` | Within the limit, `join` gives the next id (one more than the number of ids given out), with the given secret, and changes nothing else. |
 | `Room.step_spares`, `Room.run_spares` | For as long as the epoch lasts, a request that does not carry the secret of id `j` under id `j` leaves the log entries under id `j`, and `j`'s secret, as they are, and so does every list of such requests. (Such a request can still start the room over, which drops every entry: a `join` at `maxIds`, or another tab's request at `maxLog`.) |
-| `Room.admit_tooLarge`, `Room.entries_le`, `Room.join_full`, `Room.accept_log_full` | The answers and the states at the limits: a body over `maxBytes`, or with more than `maxMsgs` messages or `maxMsgBytes` bytes of them, is answered "too large" (and, by `Room.sync_error`, changes nothing); no answer carries more than `maxReply` entries; at `maxIds` a `join`, and at `maxLog` a request that would add entries, starts the room over. Not in these theorems: the status codes in the table of section 3 (the route's) and what a tab does next (the wrapper's). Those are tested. |
+| `Room.admit_tooLarge`, `Room.entries_le`, `Room.join_full`, `Room.accept_log_full` | The answers and the states at the limits: a body over `maxBytes`, or with more than `maxMsgs` messages or `maxMsgBytes` bytes of them, is answered "too large" (and, by `Room.sync_error`, changes nothing); no answer carries more than `maxReply` entries; at `maxIds` a `join` starts the room over, and so does, in a room that satisfies its invariant, a request that would make the log longer than `maxLog`. Not in these theorems: the status codes in the table of section 3 (the route's) and what a tab does next (the wrapper's). Those are tested. |
 | `Room.inv_run`, `Room.epoch_le_run` | From a new room whose limits allow at least one id, after every list of requests with any bodies, the invariant holds: the room is within `maxLog` and `maxIds`, its table of sequence numbers is right, its log holds nothing under an id that has not been given out, and no entry is longer than `maxMsgBytes`. And the epoch never goes down. |
 
 `LeanUI.Proofs.SyncProto`, for every text:

@@ -20,14 +20,15 @@ flight at a time: it sends one `sync` request at every tick of its timer (`pollM
 and one at once for a shared message of its user; after a reply it asks again at once only
 while it is behind or has more to send (next paragraph). So a change that is in the log shows
 in the other tabs up to a second later, and a server gets one request a second from every tab
-that is asking, whether anything changed or not, and one for each shared message a user sends.
+that is asking, whether anything changed or not, and at most one more for each shared message a
+user sends.
 
 **No request in a loop.** After the `join` reply the tab sends its first `sync` request at once;
 after that, a request follows a reply at once if and only if the reply brought the tab log
 entries it did not have (its `seen` grew) and there is more to do: the reply says that the log
-goes on beyond it (`more`), or the tab still has messages to send. (A tab that is paused, or
-whose log is lost, issues no request at all: see below.) `docs/SYNC.md`, section 4, states this
-rule in full: what follows from it, and what the next request waits for when none follows.
+goes on beyond it (`more`), or the tab still has messages to send. (A tab that is paused or
+switched off, or whose log is lost, issues no request at all.) `docs/SYNC.md`, section 4, states
+this rule in full: what follows from it, and what the next request waits for when none follows.
 
 **A request with no answer is given up.** The tab counts the timer ticks since it issued its
 request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
