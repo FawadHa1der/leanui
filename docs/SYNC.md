@@ -690,7 +690,8 @@ test's network is localhost; `leanui-sync-tests` simulates faults); a reply that
 its tab was switched offline (`leanui-sync-tests` checks that the program drops it); the
 keyboard beyond the switch (a take, a leave or a clear turns its own button off, so the focus
 goes from the pressed button to the document; in Chromium the Tab key then goes on from the
-button's place); the page behind the Worker.
+button's place); the page behind the Worker, but for one `join` after each deploy
+(`docs/DEPLOY.md`).
 
 **What the page costs a server** is what section 4 says of every shared app ("No request in a
 loop", with its counts under "What polling costs a server"): one request a second from each open

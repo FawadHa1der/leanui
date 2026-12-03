@@ -132,8 +132,11 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
 
   The Worker needs no change for these requests: it hands every request to the container as it
   is, method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
-  `containerFetch` passes that request on). That was read, not run: the first deploy with this
-  page is its first test behind the Worker.
+  `containerFetch` passes that request on). That was read, not run. What runs is one
+  `POST /together/join` after every deploy, the last check of the deploy job's step "Check the
+  deployed site (the precompressed wasm, a POST to the shared sheet)": three numbers must come
+  back. It shows that a POST reaches the container and that its answer returns, not that a body
+  does (a `join` has none), and it uses up one visitor number of the sheet per deploy.
 - **Compression**: the server sends the precompressed `.br`/`.gz` siblings to clients that
   accept them (`Content-Encoding`, `Vary: Accept-Encoding`). Brotli at quality 11 is smaller than
   compression on the fly: the site's wasm is 194 KB. The container's response does not reach the
@@ -207,7 +210,8 @@ Until both secrets exist, the deploy job prints a notice and skips the deploy. E
 still runs. To redeploy without a new commit, run the workflow on `main` by hand (Actions → CI →
 Run workflow). After the deploy it fetches the site's, the editor's and the QED64 lane's wasm with
 brotli and fails if a body is not the precompressed file the server sent (see "Compression"
-above). When `wrangler deploy` fails, the job prints wrangler's own log
+above), and it sends one `POST /together/join`, which must answer three numbers (see "The shared
+sheet" above). When `wrangler deploy` fails, the job prints wrangler's own log
 (`~/.config/.wrangler/logs`). The site appears at `https://leanui-site.<your-subdomain>.workers.dev`. `wrangler.jsonc` sets `workers_dev: true` (that URL) and `preview_urls: false` (no extra
 preview URL per uploaded version). A custom domain is a `routes` entry in `deploy/cloudflare/wrangler.jsonc` (or the dashboard's Domains &
 Routes).

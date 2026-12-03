@@ -447,8 +447,8 @@ jobs:
       # Visitors must get the precompressed wasm the server sends, not a re-encoded body
       # (docs/DEPLOY.md, "Compression"): the body's size is the sibling's size, which the server
       # writes into the ETag, and it decodes. The site's, the editor's and the QED64 lane's lean.wasm
-      # (11 MB). Retried while the new version starts.
-      - name: Check that the deployed wasm is the precompressed file
+      # (11 MB). Retried while the new version starts. Then one request of the shared sheet.
+      - name: Check the deployed site (the precompressed wasm, a POST to the shared sheet)
         if: steps.creds.outputs.ok == 'true'
         shell: bash
         run: |
@@ -471,6 +471,13 @@ jobs:
             done
             echo "::error::$url/$path: $got bytes received, the server sent $want (re-encoded on the way?)"; exit 1
           done
+          # The shared sheet (docs/DEPLOY.md, "The shared sheet"): one `join`, which must answer
+          # three numbers (an id, a secret, an epoch). It shows that a POST reaches the container
+          # through the Worker and that its answer comes back. It uses up one visitor number of
+          # the sheet per deploy.
+          curl -fsS --max-time 60 -X POST "$url/together/join" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' ||
+            { echo "::error::$url/together/join did not answer three numbers"; exit 1; }
+          echo "$url/together/join: three numbers"
       - name: Wrangler's log
         if: failure()
         run: cat ~/.config/.wrangler/logs/*.log 2>/dev/null || echo "no wrangler log"
