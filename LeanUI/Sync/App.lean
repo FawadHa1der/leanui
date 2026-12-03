@@ -42,7 +42,10 @@ one as well.
 
 **Idle tabs stop asking.** After `idleMs` without input from its user (counted in timer ticks) a
 tab is paused: it issues no request and stops its timer. The next input (any UI message, or the
-offline switch) resumes it.
+offline switch turned either way) ends the pause, and the timer runs again. A tab whose switch is
+on after that input is resumed: it asks at once, unless a request of its is still in flight. A
+tab whose switch is off after it, as when the input was the switch turned off, asks nothing until
+the switch is turned back on.
 
 **The queue of unconfirmed messages is bounded.** A tab keeps at most `maxPending` of them. While
 the queue is full, shared messages are not queued (`Status.full`, for a view to show and to

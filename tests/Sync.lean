@@ -1760,9 +1760,6 @@ def scenarios : IO Unit := do
   let (resumed, cmd) := Together.program.update (.ui .leave) paused
   expectEq (said cmd) [("sync", some (m.client.seen, m.client.acked, ["l"]))] "a click resumes it too, and is sent"
   expect (!resumed.status.paused && resumed.status.pending == 1) "with the click pending"
-  let (resumed, cmd) := Together.program.update (.online true) paused
-  expectEq (asks cmd) ["sync"] "so does the offline switch"
-  expect (!resumed.status.paused && ticking resumed) "which counts as input"
   let (dark, asked) := ticks (Sync.idleMs / Sync.pollMs) (Together.program.update (.online false) m).1
   expect (dark.status.paused && asked.isEmpty) "a tab whose switch is off pauses after the same time"
   -- so does a tab whose requests get no answer: giving a request up is not input. On the way it
@@ -1770,9 +1767,24 @@ def scenarios : IO Unit := do
   let (stuck, asked) := ticks (Sync.idleMs / Sync.pollMs) (Together.program.update (.ui .resume) m0).1
   expect (stuck.status.paused && !ticking stuck) "a tab whose requests get no answer pauses after the same time"
   expectEq asked (List.replicate (Sync.idleMs / Sync.giveUpMs - 1) "sync") "having asked again once every ten seconds until then"
-  -- the switch turned off is input too: it resumes a paused tab's timer, and asks nothing
+  -- the offline switch turned on resumes a paused tab: one that paused with its switch off, and
+  -- one whose switch was on (the message counts as input whatever the switch said before)
+  for (tab, was) in [(dark, "off"), (paused, "on")] do
+    let (resumed, cmd) := Together.program.update (.online true) tab
+    expectEq (asks cmd) ["sync"] s!"the switch turned on resumes a paused tab whose switch was {was}: it asks at once"
+    expect (!resumed.status.paused && ticking resumed) s!"and its timer runs again (the switch was {was})"
+  -- while a request of the tab is still in flight, the input that resumes it starts no second one
+  for msg in [(.ui .resume : Together.Msg), .online true] do
+    let (resumed, cmd) := Together.program.update msg { paused with busy := true }
+    expect (!resumed.status.paused && (asks cmd).isEmpty) "a tab that is resumed while its request is in flight starts no second one"
+  -- a UI message ends the pause of a tab whose switch is off too, but that tab asks nothing
+  let (lit, cmd) := Together.program.update (.ui .resume) dark
+  expect (!lit.status.paused && ticking lit && (asks cmd).isEmpty) "a UI message ends the pause of a tab whose switch is off, and asks nothing"
+  -- the switch turned off is input too: it ends the pause of a tab whose switch was on, whose
+  -- timer runs again, but the tab is switched off then and asks nothing
   let (offPaused, cmd) := Together.program.update (.online false) paused
-  expect (!offPaused.status.paused && ticking offPaused && (asks cmd).isEmpty) "turning the switch off resumes a paused tab's timer, and asks nothing"
+  expect (!offPaused.status.paused && !offPaused.status.online && ticking offPaused && (asks cmd).isEmpty)
+    "turning the switch off ends a paused tab's pause and takes it offline: its timer runs again, and it asks nothing"
   -- told that its epoch is over, a tab gives the log up; from then on it asks nothing, whatever comes
   let (gone, cmd) := Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) m1
   expect (gone.status.lost && !gone.busy && (asks cmd).isEmpty && !ticking gone) "told that its epoch is over, a tab gives the log up and stops its timer"
