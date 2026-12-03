@@ -674,51 +674,41 @@ pending is `Sys.nothing_lost`, in the model with one honest log.
 Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops. Its
 header says what it checks and lists its cases. In short: the tabs are in separate browser
 contexts. At every look, what a tab's DOM holds (the sheet, every button, every sentence that
-depends on the tab's state) is compared with what the sheet it shows and its own clicks require.
-The test is a visitor of the room too: it reads the whole log and replays it with the sheet's
-rules written a second time, in JavaScript, and each time it has waited until the tabs it
-compares are online, have read the whole log and have nothing pending, each of them must show
-that replay. Of what a browser paints it asks only that each tab's sheet is visible, and it
-clicks each kind of control with the pointer at one window size.
+depends on the tab's state; a seat or a sentence only if the browser says that it is shown) is
+compared with what the sheet it shows and what the test has done in the tab require; and every
+control must be shown, be what a pointer at its middle would hit, and be where it was when the
+tab first showed the same seats: a sentence that comes or goes moves no control. The test is a
+visitor of the room too: it reads the whole log and replays it with the sheet's rules written a
+second time, in JavaScript, and each time it has waited until the tabs it compares are online,
+have read the whole log and have nothing pending, each of them must show that replay. It clicks
+each kind of control with the pointer in windows 1,280 px wide, and takes a seat with it in one
+of 360 px, where the page has its narrow layout.
 
-Not tested there: more than a few tabs; a network that fails (the test's network is localhost;
-`leanui-sync-tests` simulates faults); a reply that arrives after its tab was switched offline
-(`leanui-sync-tests` checks that the program drops it); the page behind the Worker.
+Not tested there: more than a few tabs; other window sizes, and seats that wrap onto another
+line (whether they do in the test's windows depends on the font); a network that fails (the
+test's network is localhost; `leanui-sync-tests` simulates faults); a reply that arrives after
+its tab was switched offline (`leanui-sync-tests` checks that the program drops it); the
+keyboard beyond the switch (a take, a leave or a clear turns its own button off, so the focus
+goes from the pressed button to the document; in Chromium the Tab key then goes on from the
+button's place); the page behind the Worker.
 
-**What the page costs a server** is what section 4 says of every shared app: one request a
-second from each open tab, at most one more for each change its own visitor makes, and none for
-the changes it only receives unless more than a reply of them (500) lie ahead of it, until the
-tab has had no input for three minutes. Counted on the page itself, in Chromium against
-`leanui-site` on one machine, each tab in a browser context of its own (where no range is
-given, the count was the same in every run):
+**What the page costs a server** is what section 4 says of every shared app ("No request in a
+loop", with its counts under "What polling costs a server"): one request a second from each open
+tab, at most one more for each thing its visitor does, and more only while the tab reads a log,
+or sends changes, too long for one request, until it has had no input for three minutes. Counted
+on the page itself, where sections 3 and 4 have no count or another one (Chromium against
+`leanui-site`, each tab in a browser context of its own): a tab left alone made 180 `sync`
+requests in three minutes, said that it had stopped asking and made none in the next 30 s; one
+click then, on "Resume" or on "Take a seat", was one request at once and one a second after it
+(four tabs). A tab switched off made none; switched back on, one at once, which carried the
+three changes made meanwhile, and three in a row for 500 (two runs). Section 4's clicking tab
+made 90 requests in nine of fourteen runs, as there, 88 or 89 in four and 66 in one: a tab waits
+for one request at a time, so a click and a tick that fall together share a request.
 
-* a tab nobody used: one `join` and one `sync` request as it opened, then 30 `sync` requests
-  in 30 s (three runs);
-* three tabs, the visitor of one clicking every two seconds for 60 s: 60 requests from each of
-  the other two in every run; from the clicking one, 90 in nine of fourteen runs, 88 or 89 in
-  four and 66 in one. A tab waits for one request at a time, so a click and a tick that fall
-  together share a request;
-* a tab left alone: 180 `sync` requests in the three minutes after it joined, then the sentence
-  that it has stopped asking, and no request in the next 30 s; one click then, on "Resume" or
-  on "Take a seat", was one request at once and one a second after it (four tabs);
-* a tab switched off: no request while it was off; switched back on, one at once, which carried
-  the three changes made meanwhile, and three in a row for 500 changes (two runs);
-* a tab that opened on a log of 2,000 entries: four `sync` requests in a row, to which three
-  replies of 500 entries said that the log goes on and the fourth that it ends, and the next
-  request with the next tick (two runs; 20 in a row on a full log, one run).
-
-**How late a change shows**, between two such tabs on that machine (CI machine, to be
-re-measured on the reference Mac; no network in between): of 800 clicks at random moments in
-one tab (eight rounds of 100), the other tab showed 796 within 1.01 s (the rounds' medians:
-0.60 to 0.66 s) and four after 1.21 to 1.23 s. Five of the rounds recorded the clicking tab's
-own requests: there the two slow clicks fell 3 and 5 ms after a request of their own tab had
-started, and went out with its next request, a second later; the other 498 were sent at once.
-48 clicks made at such a moment on purpose showed in the other tab after 1.04 to 1.71 s: a
-second, and the time by which the other tab's timer ran behind (six pairs of tabs). How often
-a click falls so depends on how long a request takes. With every `sync` request of both tabs
-held back 0.1 s in the browser, as a stand-in for a network, 20 of 300 clicks waited for their
-tab's next request and showed after 1.20 to 1.35 s, and 37 took more than a second (three
-rounds of 100). Nothing was measured over a network.
+**How late a change shows** is measured in section 4 ("How late a change shows"); on the page
+itself, between two tabs in separate browser contexts, 796 of 800 clicks had shown in the other
+tab after at most 1.01 s and the other four after 1.20 to 1.23 s (CI machine, to be re-measured
+on the reference Mac).
 
 The log is in the server's memory: `docs/DEPLOY.md` says what that means for the site's
 container, and what the page can cost it at worst.

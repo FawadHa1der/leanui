@@ -98,20 +98,15 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   container sleeps (see "Sleep") and with every deploy (see "Updates"). A tab of the old log says
   that its sheet is gone, and asks for a reload, when its next request is answered: at its next
   tick while it is asking, and only after its visitor's next input once it has stopped asking,
-  as every tab has before the container sleeps. Every open tab sends one request a second,
-  whether anything changed or not (none while its visitor has switched it offline), and stops
-  after three minutes without input, until its visitor resumes it. Beyond that it sends two
-  requests when it opens, and at most one each time its visitor makes a change, resumes it or
-  switches it back online. Once it has joined, a request follows a reply at once only when the
-  reply brought the tab new entries and either says that the log goes on (a reply carries 500
-  entries at most) or leaves the tab changes to send. So the changes a tab only receives cost
-  it no request, unless more than 500 lie ahead of it: a tab that opens on a longer log reads
-  it in requests back to back (`docs/SYNC.md`, section 4, "No request in a loop"; counted on
-  the page in section 6). Each request is also a request to the Worker and to the Durable
-  Object. The container library renews the sleep timer with every request it forwards
-  (`containerFetch` of `@cloudflare/containers` 0.3.7, by reading), so the container stays
-  awake while a tab is asking: it can sleep 15 minutes after the last request, which is about
-  18 minutes after the last input in the last open tab.
+  as every tab has before the container sleeps. Every open tab sends one request a second
+  while its switch is on, whether anything changed or not, at most one more for each thing its
+  visitor does, and more only while it reads a log, or sends changes, too long for one request,
+  until it has had no input for three minutes (`docs/SYNC.md`, section 4, "No request in a
+  loop"). Each request is also a request to the Worker and to the Durable Object. The
+  container library renews the sleep timer with every request it forwards (`containerFetch` of
+  `@cloudflare/containers` 0.3.7, by reading), so the container stays awake while a tab is
+  asking: it can sleep 15 minutes after the last request, which is about 18 minutes after the
+  last input in the last open tab.
 
   What a request costs the server, and how many tabs that ask once a second use up a quarter
   of a core at that cost, is in `docs/SYNC.md`, section 4. It was measured on another machine,
@@ -129,15 +124,11 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   up to 500 log entries of up to 1,000 bytes each; a full log is up to 10 MB, which every tab
   that opens downloads in 20 requests in a row (`docs/SYNC.md`, section 3); and anyone who has
   joined can write such entries, where the page's own buttons write three bytes at most. A
-  reply of 500 entries of 1,000 bytes (letters, which need no escaping; escaping can double a
-  reply's length) cost the server 14 to 20 ms of CPU, with four CPUs and with one. In the
-  rounds in which other work took less than half a CPU of the machine, that was 10 to 11 times
-  a reply with nothing new with four CPUs (four rounds) and 26 to 39 times with the server on
-  one CPU (eight rounds), where a reply with nothing new costs less. So one tab that opens on a
-  full log of such entries costs the server about 0.3 to 0.4 s of CPU. A reply of 500 entries
-  of three bytes cost 1.1 to 1.5 times a reply with nothing new in those rounds. (58 rounds of
-  300 requests of each kind, one after another over one connection; CI machine, to be
-  re-measured on the reference Mac.)
+  reply of 500 entries of 1,000 bytes cost the server 14 to 20 ms of CPU, which was 10 to 39
+  times a reply with nothing new (10 to 11 with four CPUs, 26 to 39 with the server on one),
+  so one tab that opens on a full log of such entries costs it about 0.3 to 0.4 s (58 rounds
+  of 300 requests of each kind over one connection, the ratios from the twelve in which other
+  work took less than half a CPU; CI machine, to be re-measured on the reference Mac).
 
   The Worker needs no change for these requests: it hands every request to the container as it
   is, method and body included (`src/worker.js`: `new Request(request, …)` keeps both, and
@@ -185,7 +176,8 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
   starts it again, which takes a few seconds. Live sessions end with it. A page whose session is
   gone gets `410` and reloads once (`docs/SERVER.md`), and pages running in wasm are not
   affected, except the shared sheet: its log ends with the process too. On `SIGTERM` the server
-  closes its sessions and exits.
+  closes its sessions and exits; with a request in flight at the signal it has been seen not to
+  exit (`tests/browser/together.mjs`, the comment above `stopServer`, says how often).
 - **Updates**: `wrangler deploy` builds the image locally, uploads the Worker, then pushes the
   image and rolls the container out (stop with `SIGTERM`, start on the new image). A failed image
   build changes nothing; a failed push leaves the new Worker version live on the old image. Right
