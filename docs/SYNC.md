@@ -370,7 +370,8 @@ issues no request and stops its timer (`Status.paused`). The next input ends the
 timer runs again: any message of the app's UI, or the offline switch turned either way. A tab
 whose switch is on after that input is resumed: it asks at once, unless a request of its is
 still in flight. A tab whose switch is off after it, as when the input was the switch turned
-off, asks nothing until the switch is turned back on.
+off, asks nothing until the switch is turned back on. No input restarts a tab whose log is lost:
+its timer stays off, and it asks nothing.
 
 **The queue is bounded.** A tab keeps at most 500 unconfirmed messages (`maxPending`). While the
 queue is full, shared messages are not queued and `Status.full` says so. With room for fewer

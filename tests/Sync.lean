@@ -1791,8 +1791,12 @@ def scenarios : IO Unit := do
   -- told that its epoch is over, a tab gives the log up; from then on it asks nothing, whatever comes
   let (gone, cmd) := Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) m1
   expect (gone.status.lost && !gone.busy && (asks cmd).isEmpty && !ticking gone) "told that its epoch is over, a tab gives the log up and stops its timer"
-  for msg in [(.ui .resume : Together.Msg), .ui .leave, .online true, .tick, .synced (reply seen [(2, "l")] true)] do
-    expect (asks (Together.program.update msg gone).2).isEmpty "a tab whose log is gone starts no request"
+  -- no input restarts it, nor a tab that was paused when it was told so
+  let pausedGone := (Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) { paused with busy := true }).1
+  for (tab, what) in [(gone, "gone"), (pausedGone, "gone, and that was paused")] do
+    for msg in [(.ui .resume : Together.Msg), .ui .leave, .online false, .online true, .tick, .synced (reply seen [(2, "l")] true)] do
+      let (g, cmd) := Together.program.update msg tab
+      expect (g.status.lost && (asks cmd).isEmpty && !ticking g) s!"a tab whose log is {what} starts no request, and its timer stays off"
   -- and it drops every `sync` response that still arrives. A late reply of its old epoch, from
   -- where the tab is, with an entry of a visitor it has not seen and the entry that would confirm
   -- its own pending message; a reply of a new epoch; a request that failed: none changes what
