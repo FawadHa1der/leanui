@@ -175,12 +175,13 @@
         In Chromium and Firefox, with tabs in separate browser contexts against
         <code>leanui-site</code>, the server of this site. Every time the test looks at a tab, the
         sheet in the page's DOM has no shift over its seats and nobody in two seats, and the
-        buttons and the sentences that come and go are as that sheet and the tab's own clicks
-        require. Each time the test has waited until the tabs it compares are online, have read
-        the whole log and have nothing unconfirmed, they show the same sheet: the log replayed by
-        the same rules written a second time, in JavaScript. Of two tabs that ask for the last
-        seat of a shift, one gets it and the other is told. A clear empties every tab's sheet.
-        After a restart of the server every tab says that its sheet is gone.
+        buttons and the sentences that come and go are as that sheet and what the test has done
+        in the tab require. Each time the test has waited until the tabs it compares are online,
+        have read the whole log and have nothing unconfirmed, they show the same sheet: the log
+        replayed by the same rules written a second time, in JavaScript. Of two tabs that ask for
+        the last seat of a shift, one gets it and the other is told. A clear empties every tab's
+        sheet. After a restart of the server every tab that is asking says, at its next request,
+        that its sheet is gone.
         <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
       </li>
       <li>
@@ -219,19 +220,14 @@
 
     <h3>What this page costs</h3>
     <p>
-      A tab that opens asks twice: to join, and then for the log. After that it asks once a
-      second while its switch is on, whether anything changed or not; at most once more each
-      time its visitor makes a change, resumes it or switches it back on; and right after a
-      reply only when the reply brought it something new and there is more to do: the log goes
-      on beyond the reply, which holds at most 500 entries, or the tab still has changes to
-      send, of which a request holds at most 200. So changes that a tab only receives cost it
-      no request, unless more than 500 are waiting for it. After three minutes without input a
-      tab asks nothing, until its visitor resumes it.
+      A tab asks twice as it opens. Then, while its switch is on, it asks once a second, whether
+      anything changed or not, and at most once more for each thing its visitor does; more often
+      only while it reads a log, or sends changes, too long for one request. After three minutes
+      without input it asks nothing, until its visitor resumes it.
       <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
+      the exact rule is in <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 4, “No request in a loop”;
       when a tab asks is tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a>, and that it
-      stops, with the page's clock run forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a>;
-      counted on this page, with how late a change shows, in
-      <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 6</span>
+      stops, with the page's clock run forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
     </p>
   </section>
 </main>
