@@ -8,11 +8,15 @@
 // Every time the test looks at a tab it reads the sheet from the DOM and checks it (`wrong`): no
 // shift over its seats, nobody in two seats, the tab's own seat marked, and every button and every
 // sentence of the app that depends on the tab's state as the sheet the tab shows and the tab's own
-// clicks require, word for word. It reads the DOM: of what a browser paints it asks only that each
-// tab's sheet is visible. Most clicks are made in the page, in one step with the look after them,
-// so what a click changes is seen before any reply can arrive. Each kind of control is also clicked
-// with the pointer (`point`), and a take, a leave, a clear and the switch twice in a row: the second
-// click of a double click must not do something else. That is at one window size, 1280 by 1400.
+// clicks require, word for word. It reads the DOM, and counts a sentence or a seat only if the
+// browser says that it is shown (`checkVisibility`). Of where things are it asks, at every look,
+// that every control is shown, is what a pointer at its middle would hit, and is where it was when
+// the tab first showed the same seats: a sentence that comes or goes moves no control. Most clicks
+// are made in the page, in one step with the look after them, so what a click changes is seen
+// before any reply can arrive. Each kind of control is also clicked with the pointer (`point`), and
+// a take, a leave, a clear and the switch twice in a row: the second click of a double click must
+// not do something else. The windows are 1280 by 1400; one is 360 wide, where the page has its
+// narrow layout, and a seat is taken there with the pointer.
 //
 // The test is also a visitor of the room (`probe`): it reads the whole log, so it knows when a tab
 // has read all of it, and it replays the log with the sheet's rules written a second time, here in
@@ -26,11 +30,11 @@
 // the switch (a change waits in the tab, which reads nothing); two tabs that ask for the last seat
 // of a shift before either request is in the log; a clear; a request that is looked at while it is
 // unconfirmed; seeded random clicks with two switches flapping; a fourth tab that joins at the end;
-// a tab that has not joined yet; a queue of 500; three minutes without input, with the page's clock
-// run forward; every sheet a `MutationObserver` saw between the looks; the page's panel (every link
-// into the repository leads to a file that declares the names quoted); a restart of the server and
-// a reload; the room's limits. Until the test stops the server, no console error and no failed
-// request of a page is allowed.
+// a tab in the narrow window that has not joined yet, and joins; a queue of 500; three minutes
+// without input, with the page's clock run forward; every sheet a `MutationObserver` saw between
+// the looks; the page's panel (every link into the repository leads to a file that declares the
+// names quoted); a restart of the server and a reload; the room's limits. Until the test stops the
+// server, no console error and no failed request of a page is allowed.
 //
 // The waits are on conditions, with timeouts. The pauses between random clicks are under 100 ms.
 import { spawn } from "node:child_process";
@@ -80,11 +84,15 @@ const written = (id) => (id === "clear" ? "c" : id.startsWith("leave-") ? "l" : 
 // The app's sentences, word for word, and the bound of a tab's queue (LeanUI.Sync.maxPending).
 const QUEUE = 500;
 const SAYS = {
-  lost: "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. The table below is what this tab last showed of the old one. Reload this page to join the new one.",
+  // the first line, before the tab has joined and once its sheet is gone (otherwise: who it is)
+  unjoined: "Not joined yet.",
+  gone: "This sheet is gone.",
+  // the sentences that come and go, below the controls
   waiting: "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number.",
+  lost: "The server has started a new sheet, because it was restarted or this sheet reached one of its limits. The table above is what this tab last showed of the old one. Reload this page to join the new one.",
   rule: "A visitor holds one seat at most: to take another one, leave yours first.",
   offline: "This tab is offline: it sends nothing and takes no changes from the server. What you do here waits in this tab, and is sent once you switch it back on.",
-  paused: "This tab has stopped asking the server, after 3 minutes without input. Resume Any other button here that is not off resumes it too.",
+  paused: "This tab has stopped asking the server, after 3 minutes without input: the sheet above may be out of date. Resume Any other button here that is not off resumes it too.",
   full: (pending) => `This tab holds ${pending} changes that are not confirmed yet, and takes no more until some are.`,
   missed: (k) => `You asked for a seat in “${SHIFTS[k][0]}” and do not hold one there: when your request reached the log the shift was full or you already held a seat, or the sheet was cleared after it.`,
   status: (seen, pending, lost) => `Log entries this tab has read: ${seen}. Changes of yours that ${lost ? "were never confirmed" : "are not confirmed yet"}: ${pending}.`,
@@ -103,10 +111,9 @@ async function startServer() {
 }
 // Stop the server: SIGTERM, and SIGKILL if it has not exited ten seconds later. That happens. With
 // a request in flight at the signal, leanui-site sometimes closes its listener and then neither
-// answers that request nor exits: seen once in about a hundred runs of this test; and, with six
-// plain sockets that sent requests one after another, in 3 of 40 rounds, and in 4 and in 1 of 40
-// since `serve` waits on a condition variable of its own. The restart below needs the process
-// gone, not a clean exit.
+// answers that request nor exits: seen once in about a hundred runs of this test, and in a few of
+// 40 rounds with six plain sockets that sent requests one after another, before and after main's
+// change to `serve`. The restart below needs the process gone, not a clean exit.
 let killed = 0;
 async function stopServer() {
   const s = server;
@@ -139,12 +146,14 @@ async function newProbe() {
     if (r.status === 200) sent += texts.length;
     return r.status;
   };
-  // the log from where the probe is, until a reply brings nothing more
-  const read = async () => {
+  // the log from where the probe is, until a reply brings nothing more. `replies`, if given, gets
+  // of each reply what its first row says of the rest of the log (`more`) and how many entries it had
+  const read = async (replies) => {
     for (;;) {
       const r = await post("sync", `${epoch} ${id} ${secret} ${log.length} 0`);
       if (r.status !== 200) throw new Error(`the probe's sync was answered ${r.status} ${r.text}`);
-      const rows = r.text.split("\n").slice(1);
+      const [first, ...rows] = r.text.split("\n");
+      replies?.push([first.split(" ")[2], rows.length]);
       for (const row of rows) log.push([Number(row.slice(0, row.indexOf(" "))), unescape(row.slice(row.indexOf(" ") + 1))]);
       if (rows.length === 0) return log;
     }
@@ -160,15 +169,23 @@ let browser, probe;
 
 // What a tab shows, read from its DOM in one step. It runs in the page.
 function LOOK() {
-  const text = (sel) => document.querySelector(sel)?.textContent ?? null;
+  // shown: not `display: none`, not `visibility: hidden`, not transparent (the element or what it is in)
+  const shown = (e) => !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const text = (sel) => { const e = document.querySelector(sel); return shown(e) ? e.textContent : null; };
   return {
-    me: text("#me"), rule: text("#rule"), offline: text("#offline"), paused: text("#paused"), full: text("#full"), missed: text("#missed"),
+    me: text("#me"), rule: text("#rule"), waiting: text("#waiting"), lost: text("#lost"), offline: text("#offline"),
+    paused: text("#paused"), full: text("#full"), missed: text("#missed"),
     status: text("#status"), seen: Number(text("#seen")), pending: Number(text("#pending")),
     online: document.querySelector("#online")?.checked ?? null,
     clear: { text: text("#clear"), off: document.querySelector("#clear").disabled },
+    // the controls: where each is in the page, and whether it is shown and is what a pointer at its middle hits
+    controls: [...document.querySelectorAll("#app button, #app input")].map((e) => {
+      const b = e.getBoundingClientRect();
+      return { id: e.id, at: [Math.round(b.x + scrollX), Math.round(b.y + scrollY)], hit: shown(e) && e === document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) };
+    }),
     rows: [...document.querySelectorAll(".shifts tbody tr")].map((tr) => ({
       label: tr.querySelector("th").textContent,
-      seats: [...tr.querySelectorAll(".seat")].map((s) => ({ text: s.textContent, taken: s.classList.contains("taken"), mine: s.classList.contains("mine") })),
+      seats: [...tr.querySelectorAll(".seat")].filter(shown).map((s) => ({ text: s.textContent, taken: s.classList.contains("taken"), mine: s.classList.contains("mine") })),
       count: tr.querySelector(".count").textContent,
       buttons: [...tr.querySelectorAll("button")].map((b) => ({ id: b.id, text: b.textContent, off: b.disabled })),
     })),
@@ -195,12 +212,12 @@ async function joined(tab) {
 
 // A new tab in a browser context of its own. `hold`: its `join` request waits for this promise.
 // `clock`: the page's clock is Playwright's, which the test can run forward. The window shows the
-// whole sheet without scrolling: in a scrolled page the browser may keep what is below a sentence
-// that appears where it was (scroll anchoring), and a control that moves would go unnoticed.
-async function open(label, { hold, clock } = {}) {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 1400 } })).newPage();
-  // the shift its last click asked for, what its clicks wrote, and the POST requests it made
-  const tab = { label, page, id: null, asked: null, sent: [], posts: { join: 0, sync: 0, other: [] } };
+// whole app without scrolling: what a pointer would hit can be asked only inside the window (`LOOK`).
+async function open(label, { hold, clock, width = 1280, height = 1400 } = {}) {
+  const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+  // the shift its last click asked for, what its clicks wrote, and the POST requests it made; where
+  // its controls were, by the seats it showed; and whether its clock has run three minutes on (`wrong`)
+  const tab = { label, page, id: null, asked: null, sent: [], posts: { join: 0, sync: 0, other: [] }, places: {}, stopped: false };
   opened.push(tab);
   // Errors: an uncaught exception, always; an error in the console, and a request of the page that
   // fails or is answered with an error, until the test stops the server. From then on the browser
@@ -230,8 +247,8 @@ async function open(label, { hold, clock } = {}) {
 // What is wrong with what a tab shows; and the sheet it shows, as visitor numbers per shift.
 function wrong(tab, v) {
   const out = [], sheet = [];
-  const lost = v.me === SAYS.lost;
-  if (!lost && v.me !== (tab.id === null ? SAYS.waiting : `You are Visitor ${tab.id}.`)) out.push(`it says ${JSON.stringify(v.me)}, and is Visitor ${tab.id}`);
+  const lost = v.me === SAYS.gone;
+  if (!lost && v.me !== (tab.id === null ? SAYS.unjoined : `You are Visitor ${tab.id}.`)) out.push(`it says ${JSON.stringify(v.me)}, and is Visitor ${tab.id}`);
   // the program queues what a button sends only in a tab that has joined, with its log not lost and room in its queue
   const canSend = tab.id !== null && !lost && v.pending < QUEUE;
   if (v.rows.length !== SHIFTS.length) return { out: [`it shows ${v.rows.length} shifts`], sheet };
@@ -264,14 +281,27 @@ function wrong(tab, v) {
   });
   // "Clear the sheet": on only in a tab that can send and shows a seat that is taken
   if (!same(v.clear, { text: "Clear the sheet", off: !(canSend && all.length > 0) })) out.push(`its clear button is ${JSON.stringify(v.clear)}`);
-  // the sentences: the rule and the last line always; the switch unless the log is lost; offline
-  // exactly while the switch is off; that it has stopped asking only while the switch is on (when,
-  // the scripted case says); that its queue is full exactly when it is
+  // every control is shown and is what a pointer at its middle would hit; and it is where it was
+  // when the tab first showed these seats. Seats that wrap onto another line move what is below
+  // them, and whether they wrap is the font's business; nothing else may move a control.
+  const covered = v.controls.filter((c) => !c.hit).map((c) => c.id);
+  if (covered.length > 0) out.push(`not shown, or covered: ${covered.join(", ")}`);
+  const places = (tab.places[JSON.stringify(v.rows.map((row) => row.seats.map((s) => s.text)))] ??= {});
+  for (const c of v.controls)
+    if (!same((places[c.id] ??= c.at), c.at)) out.push(`${c.id} has moved: it is at ${c.at}, and was at ${places[c.id]} when the tab first showed these seats`);
+  // the sentences: the rule and the last line always; the switch unless the log is lost; that it
+  // has not joined, and what has become of its sheet, exactly in those states; offline exactly
+  // while the switch is off; that it has stopped asking exactly when the scripted case has run
+  // the tab's clock three minutes on without input (`stopped`: no tab on the real clock is that
+  // long without input here), and only while the switch is on; that its queue is full exactly
+  // when it is
   const sentences = {
     rule: SAYS.rule, status: SAYS.status(v.seen, v.pending, lost),
     online: lost ? null : !!v.online,
+    waiting: tab.id === null ? SAYS.waiting : null,
+    lost: lost ? SAYS.lost : null,
     offline: v.online === false ? SAYS.offline : null,
-    paused: v.paused !== null && v.online === true ? SAYS.paused : null,
+    paused: tab.stopped && v.online === true ? SAYS.paused : null,
     full: !lost && v.pending >= QUEUE ? SAYS.full(v.pending) : null,
     // the request that left its visitor without the seat: the tab's last click was a take, nothing
     // of the tab is unconfirmed, and its visitor holds no seat in that shift
@@ -513,15 +543,29 @@ try {
   check("the fourth tab joined at the end, read the whole log from the start, and shows the same sheet as the three",
     same(await checkpoint("with a fourth tab", tabs), sheet) && (await see(D, "caught up")).seen === (await probe.read()).length, sheet);
 
-  // ---- before a tab has joined: it says so, and every button is off ----
+  // ---- a tab in a narrow window (360 px: the page's narrow layout), whose `join` is held. Before
+  // it has joined it says so, and every button is off. When it joins, no control moves: its first
+  // `sync` request is held too, so it still shows the empty sheet it showed before. Then it reads
+  // the log and takes a seat with the pointer ----
   let release;
-  const E = await open("E", { hold: new Promise((r) => (release = r)) });
+  const E = await open("E", { hold: new Promise((r) => (release = r)), width: 360, height: 2400 });
   const waiting = await see(E, "not joined yet");
   check("a tab that has not joined yet says so, and every button is off",
-    waiting.me === SAYS.waiting && waiting.clear.off && waiting.rows.every((r) => r.buttons.every((b) => b.off)), waiting.me);
+    waiting.me === SAYS.unjoined && waiting.waiting === SAYS.waiting && waiting.clear.off && waiting.rows.every((r) => r.buttons.every((b) => b.off)),
+    [waiting.me, waiting.waiting]);
+  const first = await hold(E);
   release();
   await joined(E);
+  const entered = await see(E, "joined, with its first request held");
+  check("when the tab joins it says who it is, and no control moves",
+    entered.seen === 0 && entered.waiting === null && same(entered.controls.map((c) => [c.id, c.at]), waiting.controls.map((c) => [c.id, c.at])),
+    { before: waiting.controls, after: entered.controls });
+  first.release();
   tabs.push(E);
+  await checkpoint("the tab in the narrow window joined", tabs);
+  await point(E, await E.page.evaluate(() => document.querySelector("[id^=take-]:not(:disabled)").id));
+  sheet = await checkpoint("the tab in the narrow window took a seat with the pointer", tabs);
+  check("it holds the seat it pointed at", sheet[E.asked].includes(E.id), sheet);
 
   // ---- the queue of unconfirmed changes is bounded: offline, E clicks until nothing is enabled ----
   await setOnline(E, false);
@@ -537,7 +581,8 @@ try {
     { queued: queued.length, pending: full.pending, full: full.full });
   await setOnline(E, true);
   await checkpoint("the tab with the full queue is back online", tabs);
-  check("and back online, all 500 are confirmed", (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === QUEUE);
+  check("and back online, all 500 are confirmed: the log holds them after the take it made before",
+    (await see(E, "back online")).full === null && (await probe.read()).filter(([who]) => who === E.id).length === 1 + QUEUE);
 
   // ---- three minutes without input: the tab stops asking and says so. The page's clock is
   // Playwright's, run forward here. It also runs on by itself (seen in Chromium), so the looks are
@@ -551,6 +596,7 @@ try {
   await F.page.clock.runFor(150000);
   const awake = await see(F, "150 s without input");
   await F.page.clock.runFor(40000);
+  F.stopped = true;
   const paused = await see(F, "190 s without input");
   let asks = F.posts.sync;
   await F.page.clock.runFor(10000);
@@ -559,6 +605,7 @@ try {
     { awake: awake.paused, paused: paused.paused, asked: F.posts.sync - asks });
   // one click on its switch does not make it ask: the tab is offline then, and says that
   await setOnline(F, false);
+  F.stopped = false;
   const dark = await see(F, "stopped, then switched off");
   await F.page.clock.runFor(190000);
   const still = await see(F, "switched off for 190 s");
@@ -569,8 +616,10 @@ try {
   await setOnline(F, true);
   await until("the tab that is switched back on to ask", () => F.posts.sync > asks);
   await F.page.clock.runFor(190000);
+  F.stopped = true;
   const again = await see(F, "190 s without input, again");
   asks = F.posts.sync;
+  F.stopped = false;
   const resumed = await point(F, "resume");
   await until("the resumed tab to ask", () => F.posts.sync > asks);
   check("switched back on, the tab asks again and stops again three minutes later; a click on Resume makes it ask, and it no longer says that it has stopped",
@@ -606,15 +655,16 @@ try {
   results.requests = { join: opened.length, sync: opened.reduce((n, t) => n + t.posts.sync, 0) };
   results.log = (await probe.read()).length;
 
-  // ---- the server is restarted: its log is gone, and every tab says so at its next request ----
+  // ---- the server is restarted: its log is gone, and every tab says so at its next request (all
+  // of them are asking) ----
   expectFailures = true;
   await stopServer();
   await startServer();
-  for (const tab of tabs) await until(`${tab.label} to say that its sheet is gone`, () => says(tab, SAYS.lost));
+  for (const tab of tabs) await until(`${tab.label} to say that its sheet is gone`, () => says(tab, SAYS.gone));
   const gone = [];
   for (const tab of tabs) gone.push(await see(tab, "after the server was restarted"));
-  check("after a restart of the server every tab says that its sheet is gone, has no switch, and every button is off",
-    gone.every((v) => v.me === SAYS.lost && v.online === null && v.clear.off && v.rows.every((r) => r.buttons.every((b) => b.off))), gone.map((v) => v.me));
+  check("after a restart of the server every tab, all of which are asking, says that its sheet is gone and what to do, has no switch, and every button is off",
+    gone.every((v) => v.me === SAYS.gone && v.lost === SAYS.lost && v.online === null && v.clear.off && v.rows.every((r) => r.buttons.every((b) => b.off))), gone.map((v) => [v.me, v.lost]));
   const fresh = await newProbe();
   check("the new server's log is empty: nothing of the old tabs reached it", fresh.epoch !== probe.epoch && (await fresh.read()).length === 0);
   // a reload joins the new sheet, as the sentence says
@@ -623,12 +673,18 @@ try {
   const reloaded = await see(A, "reloaded");
   check("a reload joins the new, empty sheet as a new visitor", reloaded.sheet.flat().length === 0 && A.id !== fresh.id && reloaded.online === true, reloaded.me);
 
-  // ---- the limits the page names, which are the room's defaults (LeanUI.Sync.Limits). A log takes
-  // 10,000 entries: the next one is refused and starts the sheet over, and the tab that had joined
-  // it says that it is gone. A sheet has 1,000 visitors: the join after them starts a new one ----
-  const filled = [];
-  for (let i = 0; i < 51; i++) filled.push(await fresh.send(i < 50 ? Array(200).fill("l") : ["l"]));
-  await until("the reloaded tab to say that its sheet is gone", () => says(A, SAYS.lost));
+  // ---- the limits the page and docs/DEPLOY.md name, which are the room's defaults
+  // (LeanUI.Sync.Limits). A log takes 10,000 entries, and a reply carries 500 of them: the full log
+  // is read in 20 replies, of which all but the last say that the log goes on. The next entry is
+  // refused and starts the sheet over, and the tab that had joined it says that it is gone. A
+  // sheet has 1,000 visitors: the join after them starts a new one ----
+  const filled = [], replies = [];
+  for (let i = 0; i < 50; i++) filled.push(await fresh.send(Array(200).fill("l")));
+  await fresh.read(replies);
+  check("a full log is read in 20 replies of 500 entries, of which all but the last say that the log goes on, and one more that brings nothing",
+    same(replies, [...Array(19).fill(["1", 500]), ["0", 500], ["0", 0]]), [replies.length, ...replies.slice(0, 2), ...replies.slice(-2)]);
+  filled.push(await fresh.send(["l"]));
+  await until("the reloaded tab to say that its sheet is gone", () => says(A, SAYS.gone));
   check("a log takes 10,000 entries; the next one is answered 409 and starts the sheet over, and the tab says that its sheet is gone",
     same(filled, [...Array(50).fill(200), 409]), filled);
   const visitors = [];
@@ -638,7 +694,7 @@ try {
     [0, 999, 1000].map((i) => [visitors[i][0], visitors[i][2]]));
   check("after the restart: no page error, and no error of the runtime's own in the console", errors.length === 0, errors.slice(0, 5));
 
-  check(`every look at a tab (${looks}): a valid sheet, the tab's own seat marked, every button and every sentence that depends on the tab's state as the sheet it shows requires`,
+  check(`every look at a tab (${looks}): a valid sheet, the tab's own seat marked, every button and every sentence that depends on the tab's state as the sheet it shows requires, and every control shown, under the pointer and in its place`,
     violations.length === 0, violations.slice(0, 8));
   Object.assign(results, { looks, checkpoints });
 } catch (e) {

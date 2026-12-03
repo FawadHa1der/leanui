@@ -172,7 +172,7 @@ def seat (me : Option Nat) (v : Nat) : Html Msg :=
   <li class="seat taken" class:mine={me == some v}>{if me == some v then s!"{visitor v} (you)" else visitor v}</li>
 
 def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
-  <tr id={s!"shift-{k}"}>
+  <tr>
     <th scope="row">{label k}</th>
     <td>
       <ul class="seats">
@@ -187,24 +187,28 @@ def shiftRow (me : Option Nat) (k : Nat) (r : Row) : Html Msg :=
     </td>
   </tr>
 
-/-- Where the controls are. Every control is above, or beside, what its own click changes in
-size: "Clear the sheet" is above the table; the two buttons of a shift have places of their own
-beside its seats, and above them on a narrow screen (the page's stylesheet: fixed columns, cells
-aligned at the top); the switch is above the sentences that come and go. So a click moves no
-control, and a second click at the same place meets the same control. By then a take, a leave or
-a clear has disabled its own button ("Clear the sheet" is off while the sheet the tab shows is
-empty), so a double click, or a key that is held down, writes one message; and "Resume" is gone.
-This rests on the order here and on the stylesheet of `examples/together.html`; nothing proves
-it. `tests/browser/together.mjs` double-clicks a take, a leave, a clear and the switch with the
-pointer, at one window size. Every child has a key, so that each stays the element it is when a
-sentence comes or goes. -/
+/-- Where the controls are. Above a control, only seats that wrap onto another line change the
+height of anything: the first paragraph is one short line in every state, and the sentences that
+come and go stand below the switch and the buttons, the one that brings a button of its own
+("Resume") first. And every control is above, or beside, what its own click changes in size:
+"Clear the sheet" is above the table; the two buttons of a shift have places of their own beside
+its seats, and above them on a narrow screen (the page's stylesheet: fixed columns, cells aligned
+at the top). So no control moves when it is clicked, and a second click at the same place meets
+the same control. By then a take, a leave or a clear has disabled its own button ("Clear the
+sheet" is off while the sheet the tab shows is empty), so a double click, or a key that is held
+down, writes one message; and "Resume" is gone. This rests on the order here and on the
+stylesheet of `examples/together.html`; nothing proves it. `tests/browser/together.mjs` asks at
+every look, in windows of two widths, that every control is where it was when the tab first
+showed the same seats, and it double-clicks a take, a leave, a clear and the switch with the
+pointer in the wide one. It asks nothing of seats that wrap: whether they do depends on the font.
+Every child has a key, so that each stays the element it is when a sentence comes or goes. -/
 def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
   let rows := (List.range Seats.shifts.length).map fun k => (k, row st s k);
   <section class="sheet">
-    <p key="me" id="me" class:state={st.lost}>
-      {if st.lost then "This sheet is gone: the server has started a new one, because it was restarted or the sheet reached one of its limits. The table below is what this tab last showed of the old one. Reload this page to join the new one."
+    <p key="me" id="me" class:gone={st.lost}>
+      {if st.lost then "This sheet is gone."
        else match st.id with
-         | none => "This tab has not joined the sheet yet: its buttons are off until the server has given it a visitor number."
+         | none => "Not joined yet."
          | some i => s!"You are {visitor i}."}
     </p>
     <p key="clear" class="clear">
@@ -222,14 +226,24 @@ def view (asked : Option Nat) (s : Seats.State) (st : Sync.Status) : Html Msg :=
       This switch is the tab's own, not your network. Switch it off, do something, and switch it
       back: what you did waits in this tab and is sent then.
     </p>
+    <p key="paused" id="paused" class="state" if={st.paused && st.online && !st.lost}>
+      This tab has stopped asking the server, after {Sync.idleMs / 60000} minutes without input:
+      the sheet above may be out of date.{" "}
+      <button id="resume" onClick={.ui .resume}>Resume</button>{" "}
+      Any other button here that is not off resumes it too.
+    </p>
+    <p key="waiting" id="waiting" class="state" if={st.id.isNone && !st.lost}>
+      This tab has not joined the sheet yet: its buttons are off until the server has given it a
+      visitor number.
+    </p>
+    <p key="lost" id="lost" class="state" if={st.lost}>
+      The server has started a new sheet, because it was restarted or this sheet reached one of
+      its limits. The table above is what this tab last showed of the old one. Reload this page
+      to join the new one.
+    </p>
     <p key="offline" id="offline" class="state" if={!st.online && !st.lost}>
       This tab is offline: it sends nothing and takes no changes from the server. What you do
       here waits in this tab, and is sent once you switch it back on.
-    </p>
-    <p key="paused" id="paused" class="state" if={st.paused && st.online && !st.lost}>
-      This tab has stopped asking the server, after {Sync.idleMs / 60000} minutes without input.{" "}
-      <button id="resume" onClick={.ui .resume}>Resume</button>{" "}
-      Any other button here that is not off resumes it too.
     </p>
     <p key="full" id="full" class="state" if={st.full && !st.lost}>
       This tab holds {st.pending} changes that are not confirmed yet, and takes no more until some are.
