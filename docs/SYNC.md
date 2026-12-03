@@ -140,7 +140,7 @@ drops the `sync` replies that still arrive; what its user does stays pending.
 |---|---|
 | `id : Option Nat` | the tab's id once it has joined ("Visitor 3"); `none` before |
 | `online` | the offline switch is on |
-| `lost` | the log this tab replayed is gone (the server was restarted, or the room started over at a limit); the tab has stopped, and a reload joins the new log as a new tab |
+| `lost` | the log this tab replayed is gone (the server was restarted, or the room started over at a limit); the tab has stopped (it asks nothing, and drops every `sync` reply that still arrives, a late one of the old log too), and a reload joins the new log as a new tab |
 | `paused` | no input for three minutes: the tab has stopped asking, until the next input |
 | `pending` | own messages the log has not confirmed |
 | `full` | the queue of unconfirmed messages is full (500): shared messages are not queued until some are confirmed |
