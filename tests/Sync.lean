@@ -1036,6 +1036,7 @@ def formats (rng : Rng) : IO Unit := do
   expect (Proto.decodeJoin "<html>").isNone "an error page is not a join reply"
   expect (Proto.decodeJoin "7 99").isNone "a join reply without its epoch is refused"
   expect (Proto.decodeJoin "7 99 5\n1 l").isNone "a join reply followed by another row is refused"
+  expect (Proto.decodeJoin "7 99 5 1").isNone "a join reply with a fourth field is refused"
   -- a field no encoder wrote: a backslash before any other character stands for that character,
   -- and one at the very end is dropped
   expectEq (Proto.unescape "a\\xb\\") "axb" "an escape that `escape` does not write"
@@ -1812,6 +1813,16 @@ def scenarios : IO Unit := do
   -- the sheet's view says that the sheet is gone, and disables every button (a tab in use has some to click)
   expect (occurrences (Together.program.view gone).render "This sheet is gone" == 1 && allDisabled gone && !allDisabled m1)
     "the view of a tab whose log is gone says so and disables every button"
+  -- the Leave button too, which only the row of a tab's own seat has: the tab that holds the Door
+  -- seat, once its log is gone, and once its queue is full (of texts that are no messages of the sheet)
+  let holder := if sheet.startsWith "0: 1" then w.tabs[0]! else w.tabs[1]!
+  let goneHolder := (Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) holder).1
+  let fullHolder := { holder with client := (List.replicate Sync.maxPending "x").foldl Client.act holder.client }
+  expect (occurrences (Together.program.view holder).render "id=\"leave-0\"" == 1 && !allDisabled holder)
+    "the tab that holds the Door seat has a Leave button to click"
+  for (tab, what) in [(goneHolder, "whose log is gone"), (fullHolder, "whose queue is full")] do
+    expect (tab.status.lost != tab.status.full && occurrences (Together.program.view tab).render "id=\"leave-0\"" == 1 && allDisabled tab)
+      s!"the view of a seated tab {what} still has its Leave button, and disables it with every other button"
   -- the room starts over under the next epoch: the tabs say so, stop asking and take no clicks
   let w := { w with srv := { lim, room := w.srv.room.startOver }, toServer := #[], toTab := #[] }
   let (w, st) := feed w st 0 (.ui .leave)
