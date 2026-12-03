@@ -20,28 +20,15 @@ flight at a time: it sends one `sync` request at every tick of its timer (`pollM
 and one at once for a shared message of its user; after a reply it asks again at once only
 while it is behind or has more to send (next paragraph). So a change that is in the log shows
 in the other tabs up to a second later, and a server gets one request a second from every tab
-that is asking, whether anything changed or not, and one for each shared message a user sends.
+that is asking, whether anything changed or not, and at most one more for each shared message a
+user sends.
 
-**No request in a loop.** After the `join` reply the tab sends its first `sync` request at once.
-After that, a request follows a reply at once if and only if the reply brought the tab log
+**No request in a loop.** After the `join` reply the tab sends its first `sync` request at once;
+after that, a request follows a reply at once if and only if the reply brought the tab log
 entries it did not have (its `seen` grew) and there is more to do: the reply says that the log
-goes on beyond it (`more`: the room cut the reply at its limit), or the tab still has messages
-to send (the rest of a long queue, or what its user did while the request was in flight). So a
-tab that is behind reads the log in back-to-back round trips and asks nothing after the reply
-that says the log ends, and a tab with a long queue sends it in back-to-back round trips. A tab
-that only listens asks once per tick however fast the log grows, unless more than one full
-reply of entries arrived since its last request. A shared message of the tab's own user costs
-at most one request of its own: the reply that confirms it is followed by another only if the
-log goes on beyond it or more messages wait. A reply that brings the tab nothing new is never
-followed at once, whatever it says: an empty one, a stale one or one that arrives twice, an
-error, entries the tab already has. The next request then waits for a tick of the timer or for
-the user: a shared message is sent at once, and so is a request when the user turns the offline
-switch on or resumes a paused tab; while a request is in flight, they wait for the next one. A
-UI message that stays in the tab starts no request. So after its first `sync` request, every
-request of a tab that is not paced by the timer or caused by its user is paid for by at least
-one new log entry: a server that answers at once with nothing new, or with an error, is asked
-again at the pace of the timer, and once more for each of those inputs. (A tab that is paused,
-or whose log is lost, issues no request at all: see below.)
+goes on beyond it (`more`), or the tab still has messages to send. (A tab that is paused or
+switched off, or whose log is lost, issues no request at all.) `docs/SYNC.md`, section 4, states
+this rule in full: what follows from it, and what the next request waits for when none follows.
 
 **A request with no answer is given up.** The tab counts the timer ticks since it issued its
 request. One that has had neither a response nor an error for `giveUpMs` no longer counts as in
@@ -55,7 +42,10 @@ one as well.
 
 **Idle tabs stop asking.** After `idleMs` without input from its user (counted in timer ticks) a
 tab is paused: it issues no request and stops its timer. The next input (any UI message, or the
-offline switch) resumes it.
+offline switch turned either way) ends the pause, and the timer runs again. A tab whose switch is
+on after that input is resumed: it asks at once, unless a request of its is still in flight. A
+tab whose switch is off after it, as when the input was the switch turned off, asks nothing until
+the switch is turned back on.
 
 **The queue of unconfirmed messages is bounded.** A tab keeps at most `maxPending` of them. While
 the queue is full, shared messages are not queued (`Status.full`, for a view to show and to
@@ -76,8 +66,10 @@ the queue never holds more than `maxPending` messages.
 
 **Not proved**: that the round trips do their job (that a pending message reaches the log, that a
 tab catches up), and anything about when a request is issued: the rule above, giving a request
-up, the idle stop and the resume are tested, not proved. `tests/Sync.lean` runs this program
-against the room, through a network with faults, and checks all of it on simulated runs.
+up, the idle stop and the resume are tested, not proved. `tests/Sync.lean` checks each of them
+in fixed scenarios, and runs this program against the room through a simulated network with
+faults, where it checks the rule above at every `sync` response and, after a spell of fair
+delivery, that every tab has caught up.
 -/
 @[expose] public section
 namespace LeanUI.Sync
@@ -183,14 +175,13 @@ def Model.status (m : Model σ L) : Status :=
     seen := m.client.seen, pending := m.client.pending.length, full := maxPending ≤ m.client.pending.length,
     syncs := m.syncs, replays := m.replays, errors := m.errors }
 
-/-- The body of a sync request: "my pending messages; the log from where I am". -/
-def syncBody (m : Model σ L) : String := Proto.encodeRequest (Proto.request m.epoch m.secret m.client)
-
-/-- Start a round trip if none is running: `join` first, after that `sync`. -/
+/-- Start a round trip if none is running: `join` first, after that `sync`, whose body says "my
+pending messages; the log from where I am". -/
 def request (m : Model σ L) : Model σ L × Cmd (Msg ι) :=
   if !m.online || m.busy || m.lost || m.paused then (m, .none)
   else if !m.joined then ({ m with busy := true, asked := 0 }, .fetch { method := "POST", url := "join" } .joined)
-  else ({ m with busy := true, asked := 0 }, .fetch { method := "POST", url := "sync", body := syncBody m } .synced)
+  else ({ m with busy := true, asked := 0 },
+        .fetch { method := "POST", url := "sync", body := Proto.encodeRequest (Proto.request m.epoch m.secret m.client) } .synced)
 
 /-- A request that has had no answer for `giveUpMs` no longer counts as in flight, and is counted
 as a failed request. The next `request` asks again. -/

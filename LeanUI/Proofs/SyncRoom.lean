@@ -6,7 +6,9 @@ public import LeanUI.Proofs.SyncSequencer
 
 Theorems about `LeanUI.Sync.Room`, the pure functions a server applies to its state. They are
 about those functions, for every state, every body and every limit: what a function answers and
-what state it leaves. They are not about the HTTP route (`LeanUI.Server.Sync`), which applies
+what state it leaves. Two of them (`Room.accept_eq_model`, `Room.accept_log_full`) assume the
+room's invariant, which a room that started as a new one has after every list of requests
+(`Room.inv_run`, below). They are not about the HTTP route (`LeanUI.Server.Sync`), which applies
 `Room.step` and is tested; the status codes are the route's, and what a tab does with an answer
 is the wrapper's.
 
@@ -59,8 +61,8 @@ between them behave like the events of that model.
 * `Room.entries_le`: no answer carries more than `maxReply` entries.
 * `Room.join_full`: with `maxIds` ids given out, `join` starts the room over: the next epoch, an
   empty log, and the joining tab as its first id.
-* `Room.accept_log_full`: a request whose ops would make the log longer than `maxLog` starts the
-  room over instead, and is answered `gone`.
+* `Room.accept_log_full`: in a room with the invariant, a request whose ops would make the log
+  longer than `maxLog` starts the room over instead, and is answered `gone`.
 * `Room.inv_run`: from a new room with `maxIds` at least 1, after every list of requests
   (`Room.Req`: joins, and sync bodies of any content), the invariant holds: the log is within
   `maxLog`, the ids within `maxIds`, the table is right, no entry is under an id that has not
@@ -201,10 +203,6 @@ structure Inv (lim : Limits) (st : Room) : Prop where
 
 theorem Inv.refines {lim : Limits} {st : Room} (h : st.Inv lim) : st.seq.Refines st.model := ⟨rfl, h.table⟩
 
-theorem slice_model (st : Room) (start n : Nat) : st.seq.slice start n = st.model.slice start n := by
-  simp only [Sequencer.slice, Server.slice, model, Array.toList_extract, List.extract_eq_take_drop]
-  congr 1; omega
-
 /-- An admitted request either starts the room over, or leaves the sequencer after the request's
 ops, with the epoch and the ids as they were. -/
 theorem accept_cases (lim : Limits) (st : Room) (q : Proto.Request) :
@@ -257,8 +255,9 @@ theorem accept_more (lim : Limits) (st : Room) (q : Proto.Request) (rep : Proto.
     simp only [hn, ↓reduceIte, Sequencer.slice, Array.length_toList, Array.size_extract, decide_eq_true_eq]
     omega
 
-/-- **At the log's limit the room starts over.** A request whose ops would make the log longer
-than `maxLog` submits nothing: the room starts over, and the request is told its epoch is gone. -/
+/-- **At the log's limit the room starts over.** In a room with the invariant, a request whose
+ops would make the log longer than `maxLog` submits nothing: the room starts over, and the
+request is told its epoch is gone. -/
 theorem accept_log_full (lim : Limits) (st : Room) (h : st.Inv lim) (q : Proto.Request)
     (hfull : lim.maxLog < (q.ops.foldl Server.submit st.model).log.length) :
     st.accept lim q = (st.startOver, .gone) := by

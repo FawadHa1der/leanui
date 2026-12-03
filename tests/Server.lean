@@ -618,6 +618,9 @@ def testSyncRoute : IO Unit := do
   expectEq (← post "sync" (req { a with epoch := a.epoch + 1 } 2 2 ["x"])).status 409 "another epoch"
   expectEq (← post "sync" "<html>").status 400 "not a request"
   expectEq (← run site (Req.ofTarget "POST" "/together/sync" #[] (ByteArray.mk #[0x37, 0xff, 0xfe]))).status 400 "not UTF-8"
+  expectEq (← run site (Req.ofTarget "POST" "/together/sync" #[] ((req a 2 2 ["x"]).toUTF8.push 0xff))).status 400
+    "a request with one byte after it that is not UTF-8"
+  expectEq (← room.state).seq.log.size 2 "and its message is not in the log"
   expectEq (← post "sync" (req a 2 2 ["".pushn 'x' 5000])).status 413 "too large"
   -- with nothing to return, the answer is a reply with no entries: one row, which says the epoch,
   -- the request's start, and that the log ends there
@@ -627,9 +630,12 @@ def testSyncRoute : IO Unit := do
   -- every answer of the room says no-store: a reply and a refusal as well as join
   expectEq (r.header? "cache-control") (some "no-store") "no-store on a reply"
   expectEq ((← post "sync" "<html>").header? "cache-control") (some "no-store") "no-store on a refusal"
+  expectEq ((← run site (Req.ofTarget "POST" "/together/sync" #[] (ByteArray.mk #[0x37, 0xff, 0xfe]))).header? "cache-control") (some "no-store")
+    "no-store on the answer to a body that is not UTF-8"
   -- the route answers these two requests and nothing else: the next route gets the rest
   expectEq (← run site (Req.get "/together/join")).status 404 "join is a POST"
   expectEq (← run site (Req.get "/together/sync")).status 404 "sync is a POST"
+  expectEq (← run site (Req.ofTarget "PUT" "/together/sync" #[] (req a 2 2 ["x"]).toUTF8)).status 404 "and not a PUT"
   for path in ["", "log", "sync/1", "join/sync"] do
     expectEq (← post path (req a 2 2 ["x"])).status 404 s!"POST {path.quote} is not a request of a room"
   expectEq (← room.state).seq.log.size 2 "none of them reached the log"
@@ -641,7 +647,9 @@ def testSyncRoute : IO Unit := do
     "a reply of two entries of a log of three says that the log goes on"
   expectEq (← run shortSite (Req.post "/s/sync" (req c 2 3 []))).bodyText s!"{c.epoch} 2 0\n1 c" "and the reply with the third, that it ends"
   -- eight tabs write at once, each from its own task: the room is one writer, so every message
-  -- is in the log once, in its tab's order, and every tab has its own id
+  -- is in the log once, in its tab's order, and every tab has its own id. This check is
+  -- probabilistic: a step that is not atomic fails it only when two tasks run at the same moment,
+  -- which needs more than one CPU
   let room ← SyncRoom.new
   let site := Route.under "/s" room.route
   let each := 200

@@ -33,7 +33,7 @@ Nothing is kept: when the process ends, or the room starts over, the log is gone
   bytes of messages: refused. So no log entry is longer than `maxMsgBytes`;
 * a reply carries at most `maxReply` entries, and says whether the log goes on beyond them
   (`more`): a tab that is further behind gets the next ones with its next request, which it
-  sends at once;
+  sends at once (the tab's rule is in `docs/SYNC.md`, section 4);
 * after `maxIds` ids, the next `join` starts the room over, under the next epoch;
 * a request that would make the log longer than `maxLog` starts the room over instead, and is
   told that its epoch is gone.

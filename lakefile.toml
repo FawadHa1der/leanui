@@ -25,12 +25,14 @@ name = "LeanUIKit"
 roots = ["LeanUI.Router", "LeanUI.Json"]
 
 # Shared state by replay (opt-in for apps): the core, the text format of the round trips, the
-# wrapper that makes a shared app a `Program`, and the sequencer a server runs.
+# wrapper that makes a shared app a `Program`, the sequencer a server runs, and the room
+# (everything a server decides about a request).
 [[lean_lib]]
 name = "LeanUISync"
 roots = ["LeanUI.Sync", "LeanUI.Sync.Proto", "LeanUI.Sync.App", "LeanUI.Sync.Sequencer", "LeanUI.Sync.Room"]
 
-# The native server (Std.Http): SSR, static files, server-driven sessions.
+# The native server (Std.Http): SSR, static files, server-driven sessions, the route of a room of
+# shared state.
 [[lean_lib]]
 name = "LeanUIServer"
 roots = ["LeanUI.Server"]
