@@ -140,7 +140,7 @@ drops the `sync` replies that still arrive; what its user does stays pending.
 |---|---|
 | `id : Option Nat` | the tab's id once it has joined ("Visitor 3"); `none` before |
 | `online` | the offline switch is on |
-| `lost` | the log this tab replayed is gone (the server was restarted, or the room started over at a limit); the tab has stopped, and a reload joins the new log as a new tab |
+| `lost` | the log this tab replayed is gone (the server was restarted, or the room started over at a limit); the tab has stopped (it asks nothing, and drops every `sync` reply that still arrives, a late one of the old log too), and a reload joins the new log as a new tab |
 | `paused` | no input for three minutes: the tab has stopped asking, until the next input |
 | `pending` | own messages the log has not confirmed |
 | `full` | the queue of unconfirmed messages is full (500): shared messages are not queued until some are confirmed |
@@ -370,7 +370,8 @@ issues no request and stops its timer (`Status.paused`). The next input ends the
 timer runs again: any message of the app's UI, or the offline switch turned either way. A tab
 whose switch is on after that input is resumed: it asks at once, unless a request of its is
 still in flight. A tab whose switch is off after it, as when the input was the switch turned
-off, asks nothing until the switch is turned back on.
+off, asks nothing until the switch is turned back on. No input restarts a tab whose log is lost:
+its timer stays off, and it asks nothing.
 
 **The queue is bounded.** A tab keeps at most 500 unconfirmed messages (`maxPending`). While the
 queue is full, shared messages are not queued and `Status.full` says so. With room for fewer

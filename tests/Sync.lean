@@ -77,14 +77,17 @@ The randomized suites:
 * **lies**: the real program fed arbitrary messages: clicks, ticks, and responses of any status
   with bodies no honest sequencer would send (entries nobody logged, wrong ids, wrong starts).
   Only the sheet's rule is checked (that is all `Together.Proofs.program_ok` promises), and that
-  no response changes the id of a tab that has joined.
+  no response changes the id of a tab that has joined. Nearly every tab of this suite gives its
+  log up on the way (a `409` and a reply under another epoch are among the responses) and drops
+  every `sync` response from then on: the replies counted as applied are the ones before that.
 
 "The replay of the log" is computed by a fold written in this file (`replayFrom`), which takes
 each entry's own sender and shares only the sheet's `step` and `dec` with the code under test.
 
 Each suite prints counts of what it exercised, and the run fails if a count that a claim above
-rests on is zero. The `hash` line covers every room's final sheet and log length, to compare two
-builds of this program (a native one and a wasm one, say).
+rests on is zero. The `hash` line covers every room's final sheet and log length, and the number
+of replies the tabs of the last suite applied, to compare two builds of this program (a native
+one and a wasm one, say).
 -/
 public section
 open LeanUI LeanUI.Sync Together
@@ -1788,8 +1791,24 @@ def scenarios : IO Unit := do
   -- told that its epoch is over, a tab gives the log up; from then on it asks nothing, whatever comes
   let (gone, cmd) := Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) m1
   expect (gone.status.lost && !gone.busy && (asks cmd).isEmpty && !ticking gone) "told that its epoch is over, a tab gives the log up and stops its timer"
-  for msg in [(.ui .resume : Together.Msg), .ui .leave, .online true, .tick, .synced (reply seen [(2, "l")] true)] do
-    expect (asks (Together.program.update msg gone).2).isEmpty "a tab whose log is gone starts no request"
+  -- no input restarts it, nor a tab that was paused when it was told so
+  let pausedGone := (Together.program.update (.synced (failure Proto.goneStatus "this epoch is over")) { paused with busy := true }).1
+  for (tab, what) in [(gone, "gone"), (pausedGone, "gone, and that was paused")] do
+    for msg in [(.ui .resume : Together.Msg), .ui .leave, .online false, .online true, .tick, .synced (reply seen [(2, "l")] true)] do
+      let (g, cmd) := Together.program.update msg tab
+      expect (g.status.lost && (asks cmd).isEmpty && !ticking g) s!"a tab whose log is {what} starts no request, and its timer stays off"
+  -- and it drops every `sync` response that still arrives. A late reply of its old epoch, from
+  -- where the tab is, with an entry of a visitor it has not seen and the entry that would confirm
+  -- its own pending message; a reply of a new epoch; a request that failed: none changes what
+  -- the status counts or the sheet the tab shows
+  for (what, late) in [("a late reply of its old epoch", reply seen [(9, "t 1"), (1, "l")] true),
+                       ("a reply of a new epoch", reply 0 [(9, "t 1")] false 78), ("a request that failed", failure 0)] do
+    let (g, cmd) := Together.program.update (.synced late) gone
+    expectEq (g.status.seen, g.status.pending, g.status.syncs, g.status.replays, g.status.errors)
+      (gone.status.seen, gone.status.pending, gone.status.syncs, gone.status.replays, gone.status.errors)
+      s!"a tab whose log is gone drops {what}: entries received, messages pending, replies applied, replays and failed requests stay as they were"
+    expect ((Together.app.shown g).render == (Together.app.shown gone).render && g.status.lost && (asks cmd).isEmpty)
+      s!"a tab whose log is gone drops {what}: it shows the sheet it showed, and its log stays lost"
   -- the sheet's view says that the sheet is gone, and disables every button (a tab in use has some to click)
   expect (occurrences (Together.program.view gone).render "This sheet is gone" == 1 && allDisabled gone && !allDisabled m1)
     "the view of a tab whose log is gone says so and disables every button"

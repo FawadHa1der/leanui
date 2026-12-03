@@ -45,7 +45,8 @@ tab is paused: it issues no request and stops its timer. The next input (any UI 
 offline switch turned either way) ends the pause, and the timer runs again. A tab whose switch is
 on after that input is resumed: it asks at once, unless a request of its is still in flight. A
 tab whose switch is off after it, as when the input was the switch turned off, asks nothing until
-the switch is turned back on.
+the switch is turned back on. No input restarts a tab whose log is lost: its timer stays off, and
+it asks nothing.
 
 **The queue of unconfirmed messages is bounded.** A tab keeps at most `maxPending` of them. While
 the queue is full, shared messages are not queued (`Status.full`, for a view to show and to
@@ -55,8 +56,9 @@ message are taken one by one, so at the bound only the first ones are queued, an
 long is left out alone.
 
 **Lost.** When the server answers that the tab's epoch is over (the server was restarted, or the
-room started over at one of its limits), the tab stops for good and says so (`Status.lost`): its
-user has to reload, which joins the new log as a new tab.
+room started over at one of its limits), the tab stops for good and says so (`Status.lost`): it
+issues no request, and drops every `sync` reply that still arrives, a late one of its old epoch
+too. Its user has to reload, which joins the new log as a new tab.
 
 **Proved** (`LeanUI.Proofs.SyncApp`): after every list of this program's messages, which are UI
 events, ticks and responses of any status and any body, the shared state the program shows is the
@@ -82,7 +84,8 @@ def pollMs : Nat := 1000
 def idleMs : Nat := 180000
 /-- How long a tab waits for the answer to a request before it gives the request up, in
 milliseconds: ten ticks, so that a connection that hangs stalls the tab for ten seconds and not
-for good. An answer that takes longer is asked for again, and is still applied when it arrives. -/
+for good. An answer that takes longer is asked for again, and is taken like any other reply if it
+still arrives. -/
 def giveUpMs : Nat := 10000
 /-- How many unconfirmed messages a tab keeps at most. -/
 def maxPending : Nat := 500
@@ -94,7 +97,8 @@ structure Status where
   /-- The offline switch (`Msg.online`). -/
   online : Bool
   /-- The log this tab replayed is gone: the server was restarted, or the room started over at
-  one of its limits. The tab has stopped asking; a reload joins the new log, as a new tab. -/
+  one of its limits. The tab has stopped asking, and drops the sync replies that still arrive; a
+  reload joins the new log, as a new tab. -/
   lost : Bool
   /-- No input for `idleMs`: the tab has stopped asking, until the next input. -/
   paused : Bool
@@ -188,13 +192,15 @@ as a failed request. The next `request` asks again. -/
 def giveUp (m : Model σ L) : Model σ L :=
   if m.busy && giveUpMs ≤ m.asked * pollMs then { m with busy := false, errors := m.errors + 1 } else m
 
-/-- A response to a sync request arrived. If it is a reply for this tab's epoch, its entries are
-applied. Returns the model, and whether the tab asks again at once: the reply brought it log
-entries it did not have (its `seen` grew), and there is more to do: the reply says that the log
-goes on (`more`), or the tab still has messages to send. -/
+/-- A response to a sync request arrived. A tab that is switched off, or that has given its log
+up, drops it: the model stays as it is. Otherwise, if it is a reply for this tab's epoch, its
+entries are applied. Returns the model, and whether the tab asks again at once: the reply brought
+it log entries it did not have (its `seen` grew), and there is more to do: the reply says that
+the log goes on (`more`), or the tab still has messages to send. -/
 def onReply (wire : Machine σ String) (r : Response) (m : Model σ L) : Model σ L × Bool :=
-  -- with the switch off the tab is offline: a reply that still arrives is dropped
-  if !m.online then (m, false)
+  -- with the switch off the tab is offline, and a tab whose log is lost has stopped: a response
+  -- that still arrives is dropped, whatever it is
+  if !m.online || m.lost then (m, false)
   -- this tab's epoch is over
   else if r.status == Proto.goneStatus then ({ m with lost := true }, false)
   else match (if r.ok then Proto.decodeReply r.body else none) with
