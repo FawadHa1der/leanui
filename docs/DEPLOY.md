@@ -124,7 +124,9 @@ browser ──HTTPS──▶ Worker (deploy/cloudflare/src/worker.js)
 - **Sleep**: the container stops after 15 idle minutes (`sleepAfter`), and the next request
   starts it again, which takes a few seconds. Live sessions end with it. A page whose session is
   gone gets `410` and reloads once (`docs/SERVER.md`), and pages running in wasm are not
-  affected. On `SIGTERM` the server closes its sessions and exits.
+  affected. On `SIGTERM` the server closes its sessions, stops accepting connections and exits
+  when the open connections have closed, or 2 seconds later, with status 1, if one has not. A
+  request that is in flight then is not completed (`docs/SERVER.md`, "Shutdown").
 - **Updates**: `wrangler deploy` builds the image locally, uploads the Worker, then pushes the
   image and rolls the container out (stop with `SIGTERM`, start on the new image). A failed image
   build changes nothing; a failed push leaves the new Worker version live on the old image. Right

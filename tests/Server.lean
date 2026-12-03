@@ -7,10 +7,12 @@ public import LeanUI.Testing.Harness
 /-!
 # Native tests for the server lane
 
-Everything below runs without a network: routes are called with hand-made requests, the
+All but one test below run without a network: routes are called with hand-made requests, the
 server-driven pages are driven by `LeanUI.Server.Testing.Client` (SSR → claim → `h`/`e`/`c` →
 `Testing.Dom`), and the `Std.Http` adapter is exercised over `Std.Http`'s in-memory mock
-transport. The last section measures the session-actor design against a shared-table design.
+transport. The exception is `testShutdown`: it starts this executable again as a server on a free
+port of `127.0.0.1` and sends it `SIGTERM`. The last section measures the session-actor design
+against a shared-table design.
 
     .lake/build/bin/leanui-server-tests [--bench]
 -/
@@ -584,6 +586,70 @@ def testBlockOn : IO Unit := do
   for t in noise do discard <| IO.ofExcept (← IO.wait t)
   IO.println "  blockOn (values and errors, at once and awaited): ok"
 
+/-! ## `serve` and `SIGTERM`, in a process of its own -/
+
+/-- The server of `testShutdown`: `serve` on a free port, with a small answer and one that no
+socket buffer holds (64 MB). `serve` can end the process, so it gets one to itself: this
+executable, started again with `--serve-until-signal <shutdownMs>`. -/
+def serveUntilSignal (shutdownMs : Nat) : IO UInt32 := do
+  let big := (List.range 26).foldl (fun b _ => b ++ b) (ByteArray.mk #[120])
+  serve { port := 0, log := false, shutdownMs } (Route.first [
+    Route.get "/big" fun _ => pure (Res.bytes "application/octet-stream" big),
+    Route.get "/" fun _ => pure (Res.text "ok")])
+  return 0
+
+/-- Start that server, send it `request` and read the answer until `enough` says so, then send the
+server `SIGTERM` with the connection still open. Returns the server's exit status, what it wrote to
+stderr, and the milliseconds from the signal to its exit. -/
+def sigtermDuring (shutdownMs : Nat) (request : String) (enough : ByteArray → Bool) : IO (UInt32 × String × Nat) := do
+  let child ← IO.Process.spawn {
+    cmd := (← IO.appPath).toString, args := #["--serve-until-signal", toString shutdownMs]
+    stdin := .null, stdout := .piped, stderr := .piped }
+  let banner ← child.stdout.getLine   -- "[leanui] listening on http://127.0.0.1:<port>/"
+  let some port := (banner.splitOn ":").getLast?.bind fun s => (s.splitOn "/").head?.bind (·.toNat?)
+    | throw (IO.userError s!"FAILED: no port in the server's first line: {banner.quote}")
+  let client ← Std.Async.TCP.Socket.Client.mk
+  let got ← Std.Async.Async.block do
+    client.connect (.v4 ⟨.ofParts 127 0 0 1, port.toUInt16⟩)
+    client.send request.toUTF8
+    let mut got := ByteArray.empty
+    while !enough got do
+      let some b ← client.recv? 65536 | break
+      got := got ++ b
+    return got
+  expect (enough got) s!"the answer to {request.quote} ended after {got.size} bytes"
+  let t0 ← IO.monoMsNow
+  -- not `child.kill`: that is `SIGKILL` (exit status 137), whatever its documentation says
+  discard <| IO.Process.run { cmd := "kill", args := #["-TERM", toString child.pid] }
+  let mut exit := none
+  while exit.isNone && (← IO.monoMsNow) - t0 < 20000 do
+    IO.sleep 5
+    exit ← child.tryWait
+  let ms := (← IO.monoMsNow) - t0
+  -- the connection was open until here: a socket closes when its last reference goes
+  try discard client.getSockName catch _ => pure ()
+  let some status := exit
+    | child.kill
+      discard child.wait
+      throw (IO.userError s!"FAILED: the server did not exit within 20 s of SIGTERM ({request.quote})")
+  return (status, ← child.stderr.readToEnd, ms)
+
+/-- `serve` on `SIGTERM` with a connection open (`docs/SERVER.md`, "Shutdown"). With an idle
+connection it returns and the process exits with status 0. A connection that `Std.Http` does not
+close must not keep the process: here, one whose answer the client has stopped reading, which Lean
+4.34's `Std.Http` keeps for as long as the client stays (its loop waits for the write to end
+before it looks at the shutdown). `serve` then ends the process with status 1 once `shutdownMs`
+have passed. -/
+def testShutdown : IO Unit := do
+  let (status, err, _) ← sigtermDuring 60000 "GET / HTTP/1.1\r\nHost: t\r\n\r\n"
+    fun b => contains (String.fromUTF8? b |>.getD "") "\r\n\r\nok"
+  expectEq (status, err) (0, "") "SIGTERM with an idle connection: a clean exit"
+  let (status, err, ms) ← sigtermDuring 300 "GET /big HTTP/1.1\r\nHost: t\r\n\r\n" (·.size ≥ 100000)
+  expectEq status 1 s!"SIGTERM with a connection that stays open: the exit status (stderr: {err.quote})"
+  expect (contains err "still open 300 ms after SIGTERM") s!"the forced exit says why: {err.quote}"
+  expect (ms * 2 ≥ 300) s!"the forced exit comes after the wait for the connections, not after {ms} ms"
+  IO.println "  serve on SIGTERM (an idle connection: status 0; one that stays open: status 1 after shutdownMs): ok"
+
 /-! ## The CLI -/
 
 def testCli : IO Unit := do
@@ -720,6 +786,7 @@ def benchModelWrites : IO Unit := do
     IO.println s!"    {pad 9 (toString n)} {fmtUs direct 11} {fmtUs actor 10} {fmtUs shared 11}"
 
 def main (args : List String) : IO UInt32 := do
+  if let ["--serve-until-signal", ms] := args then return ← serveUntilSignal ms.toNat!
   IO.println "leanui server tests"
   try
     testUrl
@@ -738,6 +805,7 @@ def main (args : List String) : IO UInt32 := do
     testReplyTimeout
     testHttpAdapter
     testBlockOn
+    testShutdown
     testCli
     bench (args.contains "--bench")
     benchModelWrites
