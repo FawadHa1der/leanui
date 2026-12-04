@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Together · a sign-up sheet several visitors share (LeanUI)</title>
+<meta name="description" content="A sign-up sheet shared by everybody who has the page open: one ordered log on the server, replayed in every tab by the same Lean function.">
+<!-- The page of examples/Together.lean, served at /together/ by examples/SiteServer.lean, which
+     answers the app's `join` and `sync` requests there. The style is inline: tools/build-app.sh
+     copies this page, and only this page, next to the app. The colours are the site's
+     (examples/site/site.css). tests/browser/together.mjs checks that every file this page links to
+     in the repository exists and holds the names quoted with the link. The app's view relies on
+     this stylesheet for one thing (examples/Together.lean, `view`): no control moves when it is
+     clicked. -->
+<style>
+  :root {
+    --bg: #fbfbfd; --surface: #ffffff; --ink: #17181c; --muted: #5d6270; --line: #e4e6eb;
+    --accent: #3c5bd8; --accent-soft: #e9edfc; --code: #f4f5f8; --warn: #b5402e;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --surface: #181b21; --ink: #e9ebf0; --muted: #9aa1ae; --line: #2a2f38;
+      --accent: #8ea4ff; --accent-soft: #1f2640; --code: #1d2027; --warn: #ef8a78;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px max(16px, calc((100% - 860px) / 2 + 16px)); border-bottom: 1px solid var(--line); }
+  .brand { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+  .brand b { color: var(--accent); font-weight: 750; }
+  .top nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  .top nav a { padding: 6px 12px; border-radius: 999px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  .top nav a:hover { color: var(--ink); background: var(--code); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 56px; }
+  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; margin: 8px 0 12px; }
+  h2 { font-size: 22px; margin: 36px 0 4px; }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
+  .lead { color: var(--muted); max-width: 72ch; margin: 0 0 12px; }
+
+  /* the app (examples/Together.lean) */
+  #app { margin-top: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .sheet p { margin: 10px 0; }
+  #me { font-weight: 600; }
+  #me.gone { color: var(--warn); }
+  .state { padding: 8px 12px; border-left: 3px solid var(--warn); border-radius: 4px; background: var(--code); }
+  button { font: inherit; color: var(--ink); background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  /* Fixed columns, and cells aligned at the top: the two buttons of a shift stay where they are
+     when its seats change, also when the seats wrap onto a second line. */
+  .shifts { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 12px 0; }
+  .shifts th, .shifts td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+  .shifts thead th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .shifts thead th:nth-child(1) { width: 9.5em; }
+  .shifts thead th:nth-child(3) { width: 5em; }
+  .shifts thead th:nth-child(4) { width: 13.5em; }
+  .shifts tbody th { font-weight: 600; white-space: nowrap; line-height: 37px; }
+  .seats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .seat { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; white-space: nowrap; }
+  .seat.taken { background: var(--code); }
+  .seat.mine { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+  .seat.free { color: var(--muted); border-style: dashed; }
+  .seats { min-height: 37px; align-items: center; }
+  .count { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 37px; }
+  .act { white-space: nowrap; }
+  .act button:first-child { min-width: 7.5em; }
+  .hint, .clear, .switch, #status { color: var(--muted); font-size: 14px; }
+  /* the switch: room for a finger */
+  .switch label { display: inline-block; padding: 6px 0; cursor: pointer; }
+  .switch input { width: 1.25em; height: 1.25em; margin: 0 2px 0 0; vertical-align: -0.25em; }
+  /* a narrow screen: a shift and its count on one line, its buttons on the next, its seats last,
+     so that seats that wrap move nothing above them */
+  @media (max-width: 640px) {
+    .shifts, .shifts tbody { display: block; }
+    .shifts thead { display: none; }
+    .shifts tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .shifts th, .shifts td { padding: 0; border: 0; }
+    .shifts tbody th, .count { line-height: inherit; }
+    .shifts .count { grid-area: 1 / 2; text-align: right; }
+    .shifts .act { grid-area: 2 / 1 / 3 / -1; }
+    .shifts td:nth-child(2) { grid-area: 3 / 1 / 4 / -1; }
+    .seats { min-height: 0; }
+  }
+  #seen, #pending { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  /* what is known */
+  .known p, .known li { max-width: 78ch; }
+  .known ul { margin: 0; padding-left: 20px; }
+  .known li { margin: 6px 0; }
+  .known .by { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Lean<b>UI</b></a>
+  <nav>
+    <a href="/examples">Examples</a>
+    <a href="https://github.com/FawadHa1der/leanui/blob/main/examples/Together.lean">Source</a>
+  </nav>
+</header>
+<main>
+  <h1>Who does which shift?</h1>
+  <p class="lead">
+    A sign-up sheet that everybody who has this page open shares. Take a seat in a shift, leave it,
+    or clear the sheet. Open the page in a second tab or on another device: each tab asks the
+    server once a second, so as a rule what one tab does shows in the others within a second, and
+    within about two when the click fell while its own tab was asking.
+  </p>
+  <p class="lead">
+    There are no names and no login. A visitor is a tab: the server gives each tab a number when
+    it opens, and a reload makes you a new visitor. The server keeps one ordered log of who did
+    what and knows nothing about seats. Every tab replays that log with the same function, written
+    in Lean and compiled to WebAssembly, and shows its own changes at once, before the log has
+    confirmed them.
+  </p>
+
+  <div id="app">Loading the sheet…</div>
+
+  <section id="known" class="known">
+    <h2>What is known about this page, and how</h2>
+
+    <h3>Proved about this program, whatever the server and the network do</h3>
+    <ul>
+      <li>
+        The sheet a tab shows is always the sheet's rules replayed, from the empty sheet, over
+        some list of entries (who, what). So no shift ever shows more visitors than it has seats,
+        and no visitor shows in two seats.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/SyncApp.lean"><code>Shared.shown_is_run</code></a>,
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>program_ok</code>, <code>page_seats_le</code>, <code>page_one_seat</code></a></span>
+      </li>
+      <li>
+        “Take a seat” is enabled only where this tab's sheet has a free seat and you hold none;
+        “Leave”, only where you hold a seat.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>page_take</code>, <code>page_leave</code></a></span>
+      </li>
+    </ul>
+    <p>
+      Both hold after every list of the program's messages: clicks, timer ticks, responses of any
+      status with any body. They are about the values the page's view is given to draw. That the
+      page a browser builds from them, its DOM, holds those values is tested, not proved.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>view_reads</code></a>,
+      <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, sections 5 and 6</span>
+    </p>
+
+    <h3>Proved for a model with one honest log</h3>
+    <p>
+      The model has one log, which only grows and is never lost; every reply is a slice of it, and
+      everybody runs the same rules. Clicks, deliveries and replies come in any order: late,
+      repeated, stale or never. No theorem says that this page's tabs, its server and the network
+      between them behave like the model.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean">LeanUI/Proofs/Sync.lean</a>,
+      <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 5</span>
+    </p>
+    <ul>
+      <li>
+        As long as nothing else writes under a tab's number, the changes the log holds under it are
+        the first ones its visitor made, each once, in the order they were made. How many of them
+        there are is not part of it.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.log_once_in_order</code></a></span>
+      </li>
+      <li>
+        Two tabs that have both read the whole log and have nothing unconfirmed show the same
+        sheet: the replay of the log.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Proofs/Sync.lean"><code>Sys.agree</code></a></span>
+      </li>
+    </ul>
+
+    <h3>Tested</h3>
+    <ul>
+      <li>
+        In Chromium and Firefox, with tabs in separate browser contexts against
+        <code>leanui-site</code>, the server of this site. Every time the test looks at a tab, the
+        sheet in the page's DOM has no shift over its seats and nobody in two seats, and the
+        buttons and the sentences that come and go are as that sheet and what the test has done
+        in the tab require. Each time the test has waited until the tabs it compares are online,
+        have read the whole log and have nothing unconfirmed, they show the same sheet: the log
+        replayed by the same rules written a second time, in JavaScript. Of two tabs that ask for
+        the last seat of a shift, one gets it and the other is told. A clear empties every tab's
+        sheet. After a restart of the server every tab that is asking says, at its next request,
+        that its sheet is gone.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
+      </li>
+      <li>
+        The same program over a simulated network that delays, reorders, fails, repeats and
+        hangs: after a spell of fair delivery every tab has caught up and shows the replay of the
+        log.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a></span>
+      </li>
+    </ul>
+
+    <h3>Not proved, or outside</h3>
+    <ul>
+      <li>
+        <b>That a click arrives.</b> A change waits in its tab until a request gets through, and
+        nothing promises that one does.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, “Trusted, or outside”</span>
+      </li>
+      <li>
+        <b>That the sheet lasts.</b> It is in the server's memory, and is gone when the server
+        restarts or sleeps: on this site, with every update and after fifteen minutes without
+        requests. It also starts over when its log is full (10,000 entries) or after its 1,000th
+        visitor, and every page load is a visitor.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Server/Sync.lean">LeanUI/Server/Sync.lean</a>,
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/DEPLOY.md">docs/DEPLOY.md</a>, “Sleep” and “Updates”,
+        <a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/Room.lean"><code>Limits</code></a>; the restart and the two limits
+        are in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
+      </li>
+      <li>
+        <b>That you got the seat you asked for.</b> A request does nothing if its shift is full,
+        or if you already hold a seat, when it reaches the log; and anyone can clear the sheet.
+        That there is no other way to miss the seat is proved about the sheet's rules, as long as
+        the request is your last entry in the log.
+        <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/examples/TogetherProofs.lean"><code>take_full_noop</code>, <code>take_seated_noop</code>, <code>step_clear</code>, <code>take_missed</code></a></span>
+      </li>
+    </ul>
+
+    <h3>What this page costs</h3>
+    <p>
+      A tab asks twice as it opens. Then, while its switch is on, it asks once a second, whether
+      anything changed or not, and at most once more for each thing its visitor does; more often
+      only while it reads a log, or sends changes, too long for one request. After three minutes
+      without input it asks nothing, until its visitor resumes it.
+      <span class="by"><a href="https://github.com/FawadHa1der/leanui/blob/main/LeanUI/Sync/App.lean"><code>pollMs</code>, <code>idleMs</code></a>;
+      the exact rule is in <a href="https://github.com/FawadHa1der/leanui/blob/main/docs/SYNC.md">docs/SYNC.md</a>, section 4, “No request in a loop”;
+      when a tab asks is tested in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/Sync.lean">tests/Sync.lean</a>, and that it
+      stops, with the page's clock run forward, in <a href="https://github.com/FawadHa1der/leanui/blob/main/tests/browser/together.mjs">tests/browser/together.mjs</a></span>
+    </p>
+  </section>
+</main>
+<script src="leanui.js"></script>
+<script>
+  LeanUI.start({ glue: "app.js", selector: "#app" })
+    .then((rt) => { window.__leanui = rt; window.__ready = performance.now(); },
+          (e) => {
+            console.error("LeanUI failed to start:", e);
+            document.getElementById("app").textContent = LeanUI.supported()
+              ? "LeanUI failed to start: " + e.message
+              : "This page runs Lean compiled to WebAssembly with 64-bit memory (Memory64), which this browser does not support yet. Chrome, Edge 133+ and Firefox 134+ do.";
+          });
+</script>
+</body>
+</html>

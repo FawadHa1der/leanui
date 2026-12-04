@@ -31,6 +31,12 @@ translated to JavaScript, in Web Workers that share memory, so it is cross-origi
 its verify page, with one receipt, the Feasible preset's roster notarized when the site was staged
 (`dist/roster/receipts/feasible.ndjson`, `deploy/cloudflare/stage.sh`). The notary itself needs
 Lean 4.35, which the site does not have: `POST /roster/notarize` says so and offers that receipt.
+
+`/together/` is a sign-up sheet several visitors share (`examples/Together.lean`,
+`docs/SYNC.md`): a client-side app, static files from `dist/together`
+(`tools/build-app.sh TogetherApp together`), with the route of one room in front of them, which
+answers the app's `POST join` and `POST sync`. The room is this process's: its log is in memory,
+and is gone when the process ends.
 -/
 public section
 open LeanUI LeanUI.Server
@@ -81,7 +87,7 @@ def rosterNotary (o : Opts) : Route := Route.post "/notarize" fun req => do
     else [("error", .str why)]
   return Res.json (Json.mkObj answer).compress 503
 
-def routes (o : Opts) (sessions : Sessions) (wasm : Bool) : Route :=
+def routes (o : Opts) (sessions : Sessions) (room : SyncRoom) (wasm : Bool) : Route :=
   let dist := o.dist / "site"
   Route.first [
     Static.file "/leanui.js" (if wasm then dist / "leanui.js" else "runtime/leanui.js"),
@@ -98,6 +104,8 @@ def routes (o : Opts) (sessions : Sessions) (wasm : Bool) : Route :=
     -- cross-origin isolated: its lanes are Web Workers sharing one SharedArrayBuffer
     Route.under "/iris" (Static.route { root := o.dist / "iris", isolate := true }),
     Route.under "/roster" (Route.first [rosterNotary o, Static.route { root := o.dist / "roster" }]),
+    -- the room's two requests, then the app's files
+    Route.under "/together" (Route.first [room.route, Static.route { root := o.dist / "together" }]),
     sessions.route "/leanui",
     pageRoute sessions wasm]
 
@@ -109,7 +117,9 @@ def main (args : List String) : IO UInt32 := do
   unless wasm do IO.eprintln s!"[site] no wasm build at {o.dist / "site"}: every page is server-driven (run `tools/build-app.sh SiteApp site`)"
   let sessions ← Sessions.new {}
   let stopReaper ← sessions.startReaper
-  serve { port := o.port, host := o.host, log := !o.quiet } (routes o sessions wasm)
+  -- the sheet of /together/: one room for the life of this process, with the default limits
+  let room ← SyncRoom.new
+  serve { port := o.port, host := o.host, log := !o.quiet } (routes o sessions room wasm)
     (onShutdown := do stopReaper; sessions.closeAll)
   return 0
 

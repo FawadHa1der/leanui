@@ -165,3 +165,5 @@ def main : IO Unit := do
 - `examples/TodoMVC.lean`: routing in the fragment, storage, editing with focus, and
   `examples/TodoMVCProofs.lean`, which proves an invariant of its `update` for every message.
 - `examples/Site.lean`: components (`Html.map`, `Cmd.map`, `Sub.map`), path routing, fetch, SVG.
+- `docs/SYNC.md`: a state that several visitors share, by replaying one ordered log
+  (`examples/Together.lean`, a sign-up sheet, and `examples/TogetherProofs.lean`).
