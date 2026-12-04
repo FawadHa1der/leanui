@@ -8,10 +8,11 @@ public import LeanUI.Server.Http
 
 The adapter between LeanUI's transport-independent `Req`/`Res` and Lean 4.34's HTTP/1.1 server:
 it reads the request body (up to `maxBody`; larger requests get `413`), runs the route, converts
-the response, and logs one line per request. `serve` binds, prints the URL, and shuts down
-cleanly on `SIGINT`/`SIGTERM` (running `onShutdown` first, which is where sessions are closed:
-their threads would otherwise keep the process alive). Until then it waits on a condition variable
-of its own (`blockOn`), where the server's tasks do not wake it.
+the response, and logs one line per request. `serve` binds, prints the URL, and shuts down on
+`SIGINT`/`SIGTERM`: it runs `onShutdown` (which is where sessions are closed: their threads would
+otherwise keep the process alive), stops accepting connections and waits for the open ones to
+close, for `shutdownMs` at most. Until the signal it waits on a condition variable of its own
+(`blockOn`), where the server's tasks do not wake it.
 -/
 public section
 namespace LeanUI.Server
@@ -30,6 +31,9 @@ structure Config where
   logSessions : Bool := false
   /-- Prefix of the session endpoint (for `logSessions`). -/
   endpoint : String := "/leanui"
+  /-- After `SIGINT`/`SIGTERM`: how many milliseconds `serve` waits for the open connections to
+  close before it ends the process with status 1 (what `Std.Http` closes, it closes at once). -/
+  shutdownMs : Nat := 2000
   /-- The `Std.Http` settings. Keep-alive connections serve many events each. Its own `Date`
   header is off: `toResponse` sets one (see `httpDate`). -/
   http : Std.Http.Config := { maxRequests := 100000, serverName := some (.mk "LeanUI"), generateDate := false }
@@ -149,22 +153,56 @@ def blockOn (x : Async α) : IO α := do
   IO.ofExcept (r.getD (.error (.userError "blockOn: woken without a result")))
 
 /-- Serve `route` until `SIGINT` or `SIGTERM`; then run `onShutdown` (close sessions, stop
-background tasks) and stop accepting connections. Blocks the calling thread until then (as
-`blockOn` does: call it from the main thread or a dedicated one). -/
-def serve (cfg : Config) (route : Route) (onShutdown : IO Unit := pure ()) (banner := true) : IO Unit := blockOn do
-  let srv ← listen cfg route
-  let port := (boundPort srv).getD cfg.port
-  if banner then IO.println s!"[leanui] listening on http://{cfg.host}:{port}/"
-  let stopOn (sig : Signal) (name : String) : Async Unit := do
-    let w ← Signal.Waiter.mk sig false
-    let t ← w.wait
-    background do
-      let _ ← await t
-      IO.println s!"[leanui] {name}: shutting down"
-      onShutdown
-      srv.shutdown
-  stopOn .sigint "SIGINT"
-  stopOn .sigterm "SIGTERM"
-  srv.waitShutdown
+background tasks), stop accepting connections and tell `Std.Http` to close the open ones. Blocks
+the calling thread until they have closed (it waits for the signal as `blockOn` does: call it from
+the main thread or a dedicated one).
+
+This is not a drain: `Std.Http` closes an idle connection at once, and a request in flight gets
+`503` with `Connection: close`, a reset, or a response cut off after its head.
+
+The wait for the connections is bounded: if one is still open `cfg.shutdownMs` after `onShutdown`,
+`serve` does not return but ends the process with status 1 (`IO.Process.exit`), after a line on
+stderr. That is because Lean 4.34's `Std.Http` does not always close a connection:
+
+* Its connection loop never ends when it sees the shutdown between the head and the body of a
+  response on a connection whose next request it has already read (a client that sends requests
+  without waiting for the answers). `H1.Machine.closeWithError` closes the writer and leaves
+  keep-alive on, so the reader waits for ever to parse the request it holds, and the loop, with
+  nothing left to wait for, steps the machine again and again on a thread of the task pool.
+* A response that is being written to a client that does not read keeps its connection until the
+  client reads or leaves: the loop waits for the write to end before it looks at the shutdown.
+
+Lean 4.36 has the same code in both places; in Lean 4.37.0-rc1 `closeWithError` turns keep-alive
+off and writes have a timeout (read in the sources, not run).
+
+The calling thread looks for the end itself, every millisecond: each connection in that loop holds
+a thread of the task pool and they can hold them all (there are as many as CPUs), so nothing that
+runs as a task can be relied on to end the process. Returning would not end it either: a Lean
+process waits for the pool's threads when `main` returns. -/
+def serve (cfg : Config) (route : Route) (onShutdown : IO Unit := pure ()) (banner := true) : IO Unit := do
+  let (srv, name) ← blockOn do
+    let srv ← listen cfg route
+    let port := (boundPort srv).getD cfg.port
+    if banner then
+      IO.println s!"[leanui] listening on http://{cfg.host}:{port}/"
+      -- flushed: through a pipe it would stay in a buffer, and with `port := 0` a parent reads the port here
+      (← IO.getStdout).flush
+    let first ← IO.Promise.new
+    for (sig, name) in [(Signal.sigint, "SIGINT"), (.sigterm, "SIGTERM")] do
+      let t ← (← Signal.Waiter.mk sig false).wait
+      background do
+        let _ ← await t
+        first.resolve name
+    return (srv, ← await first)
+  IO.println s!"[leanui] {name}: shutting down"
+  onShutdown
+  let closed ← (srv.shutdown *> srv.waitShutdown).asTask
+  let deadline := (← IO.monoMsNow) + cfg.shutdownMs
+  while !(← IO.hasFinished closed) do
+    if (← IO.monoMsNow) ≥ deadline then
+      IO.eprintln s!"[leanui] a connection is still open {cfg.shutdownMs} ms after {name}: ending the process"
+      IO.Process.exit 1
+    IO.sleep 1
+  IO.ofExcept closed.get
 
 end LeanUI.Server

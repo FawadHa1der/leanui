@@ -33,7 +33,7 @@ library also serves static files, and the `leanui` command builds, scaffolds and
 | `LeanUI.Server.Session` | the remote protocol, session actors, the session table |
 | `LeanUI.Server.Site` | `program`: serve a `Program` at a URL in every mode |
 | `LeanUI.Server.Sync` | `SyncRoom`: the route of a room of shared state (`join` and `sync`); [SYNC.md](SYNC.md) |
-| `LeanUI.Server.Run` | the `Std.Http` adapter, `serve`, clean shutdown on signals |
+| `LeanUI.Server.Run` | the `Std.Http` adapter, `serve`, shutdown on signals |
 | `LeanUI.Server.Testing` | a native browser stand-in for server-driven pages (not in the umbrella) |
 | `LeanUI.Server.Cli` | the `leanui` command (`cli/Main.lean` calls it) |
 | `LeanUI.Server.Demo` | the site of `leanui-demo-server` (`examples/ServerDemo.lean`) |
@@ -156,7 +156,7 @@ With session threads blocked on `Std.CloseableChannel` receives, every idle sess
 every task the HTTP server finished: a trivial request took 0.30 ms with no sessions, 0.89 ms with
 8 idle ones, 2.0 ms with 40 and 3.7 ms with 168. So a `Mailbox` is a queue with its *own*
 condition variable (`Std.Mutex` + `Std.Condvar`); with it, 168 idle sessions leave the request at
-0.37 ms. The thread that calls `serve` waits for the shutdown in the same way and for the same
+0.37 ms. The thread that calls `serve` waits for the signal in the same way and for the same
 reason (`blockOn`; "CPU per request" below).
 
 ### Lifecycle
@@ -246,6 +246,43 @@ UTC rules, with `Std.Http`'s own (`generateDate`) off: that one looks "UTC" up i
 database, and on a system without one (a minimal container image) the lookup throws and the
 connection closes without a response.
 
+### Shutdown
+
+On `SIGINT` or `SIGTERM`, `serve` runs `onShutdown`, stops accepting connections, tells `Std.Http`
+to close the open ones and returns when they have closed. This is not a drain: `Std.Http` closes
+an idle connection at once, and a request that is in flight is not completed. In 60 shutdowns of
+`leanui-site`, each with six connections sending `GET /` one after the other, the 360 requests in
+flight got `503` with `Connection: close` (167), a reset (135) or a response cut off after its
+head (58).
+
+If a connection is still open `Config.shutdownMs` later (2 s by default), `serve` does not return:
+it prints a line on stderr and ends the process with status 1. Without that bound a server could
+stay for ever, because Lean 4.34's `Std.Http` does not close every connection:
+
+- When the shutdown comes between the head and the body of a response, on a connection whose next
+  request it has already read, the connection's loop never ends and keeps one thread of the task
+  pool busy (`H1.Machine.closeWithError` closes the writer and leaves keep-alive on, so the reader
+  waits for ever to parse the request it holds). That takes a client that sends a request before
+  it has read the answer to the one before; browsers do not.
+- A response that is being written to a client that does not read keeps its connection until the
+  client reads or leaves (the loop waits for the write to end before it looks at the shutdown).
+
+Lean 4.36 has the same code in both places; in Lean 4.37.0-rc1 `closeWithError` turns keep-alive
+off and writes have a timeout (read in the sources, not run).
+
+Measured at `6265ddb`, before the bound, and with it: six plain sockets, each sending `GET /` again
+as soon as it has the head of the answer before, and `SIGTERM` 0.3 to 0.8 s after they start; 200
+servers. Before, 14 of them had not exited 3 s after the signal, nor 5 s after the clients had
+closed. With the bound, none: 17 ended at the bound with status 1, the other 183 with status 0
+within 0.12 s of the signal, as before (CI machine, to be re-measured on the reference Mac). With
+50 ms between a client's requests, none of 200 stayed, before or after.
+
+The thread that called `serve` looks every millisecond whether the connections have closed, and
+ends the process with `IO.Process.exit`. A timer that runs as a task would not do: such connections
+can hold every thread of the task pool (four on the 4-vCPU cloud VM, where with eight clients that
+had each sent 40 000 requests ahead a timer task never ran in 2 of 8 shutdowns). Returning would
+not do either: a Lean process that returns from `main` waits for the pool's threads.
+
 ## The `leanui` command
 
 ```
@@ -327,6 +364,9 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, a few seconds):
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
   HEAD, 400/404/413); `blockOn`'s values and errors;
+- `serve` on `SIGTERM`, in a process of its own on a free local port (the one test that opens a
+  socket): status 0 with an idle connection, status 1 after `shutdownMs` with a connection that
+  stays open (a 64 MB answer that the client has stopped reading);
 - the route of a room of shared state: the statuses and the `no-store` header, the requests it
   does not answer, eight writers at once from eight tasks;
 - the CLI's options and scaffold; the measurements above.
@@ -375,7 +415,7 @@ and 1764 requests/s (the two runs above; about 1500 events/s at `3f78206`).
 
 ### CPU per request
 
-`serve` waits for the shutdown on a condition variable of its own (`blockOn`), not in
+`serve` waits for the signal on a condition variable of its own (`blockOn`), not in
 `Async.block`: that is a `Task.get`, which every task that ends in the process wakes (as with the
 mailboxes above), and at `657c44c`, waiting there, the thread that called `serve` was woken 22
 times per request (a trivial route on a kept-alive connection, 4-vCPU cloud VM, Lean 4.34.0: 339
