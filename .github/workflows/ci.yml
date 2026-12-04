@@ -447,7 +447,7 @@ jobs:
       # Visitors must get the precompressed wasm the server sends, not a re-encoded body
       # (docs/DEPLOY.md, "Compression"): the body's size is the sibling's size, which the server
       # writes into the ETag, and it decodes. The site's, the editor's and the QED64 lane's lean.wasm
-      # (11 MB). Retried while the new version starts. Then one request of the shared sheet.
+      # (11 MB). Then a `join` of the shared sheet. Each is retried while the new version starts.
       - name: Check the deployed site (the precompressed wasm, a POST to the shared sheet)
         if: steps.creds.outputs.ok == 'true'
         shell: bash
@@ -471,12 +471,19 @@ jobs:
             done
             echo "::error::$url/$path: $got bytes received, the server sent $want (re-encoded on the way?)"; exit 1
           done
-          # The shared sheet (docs/DEPLOY.md, "The shared sheet"): one `join`, which must answer
+          # The shared sheet (docs/DEPLOY.md, "The shared sheet"): a `join`, which must answer
           # three numbers (an id, a secret, an epoch). It shows that a POST reaches the container
           # through the Worker and that its answer comes back. It uses up one visitor number of
-          # the sheet per deploy.
-          curl -fsS --max-time 60 -X POST "$url/together/join" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' ||
-            { echo "::error::$url/together/join did not answer three numbers"; exit 1; }
+          # the sheet per deploy. Retried like the files above: the container of the version
+          # before may still answer, and on the first deploy with this page that one has no
+          # such route.
+          joined=
+          for attempt in $(seq 1 20); do
+            curl -fsS --max-time 60 -X POST "$url/together/join" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' &&
+              { joined=yes; break; }
+            sleep 15
+          done
+          [ -n "$joined" ] || { echo "::error::$url/together/join did not answer three numbers"; exit 1; }
           echo "$url/together/join: three numbers"
       - name: Wrangler's log
         if: failure()
