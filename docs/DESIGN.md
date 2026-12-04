@@ -214,7 +214,7 @@ compiled Wasm apps.
 | `LeanUI/Testing/*` | DOM model, harness, generators, reference model, protocol checker, SSR parser | `leanui-props` |
 | `LeanUI/Router.lean`, `LeanUI/Json.lean`, `LeanUI/Json/Derive.lean` | routing, JSON | `leanui-kit-tests`, `tests/browser/effects.mjs` |
 | `LeanUI/Server.lean`, `LeanUI/Server/*.lean`, `cli/Main.lean` | native server, SSR pages, sessions, `leanui` CLI | `leanui-server-tests`, `tests/browser/server.mjs` |
-| `LeanUI/Sync.lean`, `LeanUI/Sync/*.lean`, `LeanUI/Server/Sync.lean`, `LeanUI/Proofs/Sync*.lean`, `examples/Together*.lean` | shared state by replay (`docs/SYNC.md`): the core, the text format, the room, the wrapper, the route, their proofs, the sample sheet | `lake build`, `leanui-sync-tests`, `leanui-server-tests` |
+| `LeanUI/Sync.lean`, `LeanUI/Sync/*.lean`, `LeanUI/Server/Sync.lean`, `LeanUI/Proofs/Sync*.lean`, `examples/Together*.lean` | shared state by replay (`docs/SYNC.md`): the core, the text format, the room, the wrapper, the route, their proofs, the sample sheet, which is the site's page `/together/` | `lake build`, `leanui-sync-tests`, `leanui-server-tests`, `tests/browser/together.mjs` |
 | `examples/TodoMVC.lean`, `examples/TodoMVCProofs.lean` | TodoMVC and its proved invariants | `leanui-todomvc-tests`, `tests/browser/todomvc.mjs` |
 | `examples/Site.lean`, `examples/SiteServer.lean` | the LeanUI site (`leanui-site`) | `tests/browser/site.mjs` |
 | `examples/Pixels.lean` | the pixels lab: canvas, pointer, files, downloads, keys | `leanui-kit-tests`, `tests/browser/pixels.mjs` |

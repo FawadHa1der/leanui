@@ -17,7 +17,7 @@ QED64="${LEANUI_QED64:-}"
 if [ "${1:-}" = --build ] || [ "${1:-}" = --build-only ]; then
   for app in "TodoMVCApp todomvc" "SiteApp site" "CounterApp counter" "BenchApp bench" "EffectsApp effects" \
              "PixelsApp pixels" "EditorApp editor" "VideoApp editor/video" "EditorBenchApp editor-bench" \
-             "LeanUI.Testing.DepthProbe depth-probe" "LifeApp life" "RosterApp roster"; do
+             "LeanUI.Testing.DepthProbe depth-probe" "LifeApp life" "RosterApp roster" "TogetherApp together"; do
     read -r mod name <<< "$app"
     tools/build-app.sh "$mod" "$name" || { echo "build of $name failed"; exit 1; }
   done
@@ -91,4 +91,7 @@ else
       "http://127.0.0.1:$ROSTER_PORT/roster/verify/?receipt=/roster/receipts/$(basename "$receipt")" "$engine"
   done
 fi
+# the shared sheet (docs/SYNC.md), against a leanui-site of its own, which the test starts and restarts
+run together-chromium node tests/browser/together.mjs chromium
+run together-firefox node tests/browser/together.mjs firefox
 if [ ${#failed[@]} -eq 0 ]; then echo "all browser suites passed"; else echo "failed: ${failed[*]}"; exit 1; fi

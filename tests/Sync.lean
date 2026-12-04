@@ -487,7 +487,7 @@ def open_ {σ μ L ι : Type} (app : Shared σ μ L ι) (lim : Limits) (room : R
 
 /-! ### Rooms of tabs on a network with faults -/
 
-abbrev Tab := Sync.Model Seats.State Unit
+abbrev Tab := Sync.Model Seats.State (Option Nat)
 
 instance : Inhabited Tab := ⟨(Together.program.init "").1⟩
 

@@ -31,6 +31,18 @@ What the rule does not say:
 
 * `take_full_noop`, `take_seated_noop`: taking a seat in a full shift, or while holding one, does
   nothing, on every screen alike. So a click on "Take a seat" is not a promise of a seat.
+
+What the page renders (the last section). These are about the values `Together.view` is given to
+draw, after every list of the program's messages. They are not about the DOM a browser builds
+from them: `tests/browser/together.mjs` checks that.
+
+* `view_reads`: the view reads the sheet through `Together.row` and `Together.missed` only.
+* `page_seats_le`, `page_one_seat`: no row has more visitors than seats, and no visitor id is in
+  two seats.
+* `page_take`, `page_leave`: "Take a seat" is enabled only where the tab's own sheet has a free
+  seat and its visitor holds none, and "Leave" only where its visitor holds a seat.
+* `missed_spec`, `take_missed`: when the page says that a request left its visitor without the
+  seat; and, about the sheet's step alone, that the three reasons it names are all there are.
 -/
 @[expose] public section
 namespace Together.Proofs
@@ -147,5 +159,150 @@ theorem take_seated_noop (who k : Nat) (s : State) (h : who ∈ holders s) :
 #guard_msgs in #print axioms take_full_noop
 /-- info: 'Together.Proofs.take_seated_noop' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms take_seated_noop
+
+/-! ## What the page renders
+
+`Together.view` reads the sheet through `Together.row` and `Together.missed` only (`view_reads`),
+and `LeanUI.Sync.Shared.view_eq` says which sheet and which status the program hands to it. So
+`shownRow` below is what the view is given to render of one shift. The theorems are about these
+values, not about the DOM a browser builds from them. -/
+
+/-- **The view reads the sheet through `row` and `missed` only.** With the same local state and
+the same status, two sheets that have the same rows and the same `missed` give the same `Html`.
+So whatever the view draws of the sheet, it draws from those values. -/
+theorem view_reads (asked : Option Nat) (s s' : State) (st : Status)
+    (hrow : ∀ k, row st s k = row st s' k) (hmissed : missed asked s st = missed asked s' st) :
+    Together.view asked s st = Together.view asked s' st := by
+  have h : (fun k => (k, row st s k)) = (fun k => (k, row st s' k)) := funext fun k => by rw [hrow k]
+  simp only [Together.view, h, hmissed]
+
+/-- The row of shift `k` that the page's view is given after `init flags` and the program's
+messages `msgs`. -/
+def shownRow (flags : String) (msgs : List Together.Msg) (k : Nat) : Row :=
+  row (Together.app.after flags msgs).status (Together.app.shown (Together.app.after flags msgs)) k
+
+/-- In a list of seats where nobody holds two, a visitor's shift is determined. -/
+theorem seat_unique : ∀ (l : List (Nat × Nat)), (l.map (·.2)).Nodup → ∀ {a b v : Nat},
+    (a, v) ∈ l → (b, v) ∈ l → a = b
+  | [], _, _, _, _, h, _ => by simp at h
+  | p :: l, hn, a, b, v, ha, hb => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · exact (congrArg Prod.fst ha).trans (congrArg Prod.fst hb).symm
+    · exact absurd (congrArg Prod.snd ha) (hn.1 (b, v) hb)
+    · exact absurd (congrArg Prod.snd hb) (hn.1 (a, v) ha)
+    · exact seat_unique l hn.2 ha hb
+
+/-- A visitor is in shift `k` exactly when the sheet has the seat (`k`, visitor). -/
+theorem mem_taken {k v : Nat} {s : State} : v ∈ taken k s ↔ (k, v) ∈ s.seats := by
+  simp [taken]
+
+/-- On a sheet that keeps the rule, no visitor is twice in a shift, and none is in two shifts. -/
+theorem Ok.one_seat {s : State} (h : Ok s) (k j v : Nat) :
+    (taken k s).Nodup ∧ (v ∈ taken k s → v ∈ taken j s → k = j) :=
+  ⟨h.1.sublist (List.filter_sublist.map _), fun hk hj => seat_unique s.seats h.1 (mem_taken.1 hk) (mem_taken.1 hj)⟩
+
+/-- **No shift shows more visitors than it has seats**, after every list of the program's
+messages: `who` is never longer than `cap`. -/
+theorem page_seats_le (flags : String) (msgs : List Together.Msg) (k : Nat) :
+    (shownRow flags msgs k).who.length ≤ (shownRow flags msgs k).cap :=
+  (program_ok flags msgs).2 k
+
+/-- **No visitor shows in two seats**, after every list of the program's messages: no id is twice
+in the row of a shift, and no id is in the rows of two shifts. -/
+theorem page_one_seat (flags : String) (msgs : List Together.Msg) (k j v : Nat) :
+    (shownRow flags msgs k).who.Nodup ∧
+      (v ∈ (shownRow flags msgs k).who → v ∈ (shownRow flags msgs j).who → k = j) :=
+  (program_ok flags msgs).one_seat k j v
+
+/-- For every status and every sheet: where `row` enables "Take a seat", the tab has an id, the
+sheet has a free seat in the shift, and that id holds no seat on the sheet. -/
+theorem row_take {st : Status} {s : State} {k : Nat} (h : (row st s k).canTake = true) :
+    (taken k s).length < cap k ∧ ∃ i, st.id = some i ∧ i ∉ holders s := by
+  simp only [row, canSend, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨hid, _⟩, _⟩, hfree⟩, hnone⟩ := h
+  obtain ⟨i, hi⟩ := Option.isSome_iff_exists.1 hid
+  refine ⟨hfree, i, hi, fun hmem => ?_⟩
+  simp [hi, hmem] at hnone
+
+/-- For every status and every sheet: where `row` enables "Leave", the tab has an id that holds a
+seat in the shift. -/
+theorem row_leave {st : Status} {s : State} {k : Nat} (h : (row st s k).canLeave = true) :
+    ∃ i, st.id = some i ∧ i ∈ taken k s := by
+  simp only [row, Bool.and_eq_true, Option.any_eq_true, List.contains_eq_mem, decide_eq_true_eq] at h
+  exact h.2
+
+/-- **"Take a seat" is enabled only where this tab's sheet has a free seat and its visitor holds
+no seat**, after every list of the program's messages. "This tab's sheet" is the one the program
+shows: another tab, or the log, may hold something else. -/
+theorem page_take (flags : String) (msgs : List Together.Msg) (k : Nat)
+    (h : (shownRow flags msgs k).canTake = true) :
+    (shownRow flags msgs k).who.length < (shownRow flags msgs k).cap ∧
+      ∃ i, (Together.app.after flags msgs).status.id = some i ∧
+        i ∉ holders (Together.app.shown (Together.app.after flags msgs)) :=
+  row_take h
+
+/-- **"Leave" is enabled only where this tab's visitor holds a seat**, after every list of the
+program's messages. -/
+theorem page_leave (flags : String) (msgs : List Together.Msg) (k : Nat)
+    (h : (shownRow flags msgs k).canLeave = true) :
+    ∃ i, (Together.app.after flags msgs).status.id = some i ∧ i ∈ (shownRow flags msgs k).who :=
+  row_leave h
+
+/-- When the page says that a request left its visitor without the seat (`missed`): the visitor
+last asked for shift `k`, nothing of the tab is pending, its log is not lost, and its id holds no
+seat in shift `k` on the sheet. -/
+theorem missed_spec {asked : Option Nat} {s : State} {st : Status} {k : Nat}
+    (h : missed asked s st = some k) :
+    asked = some k ∧ st.pending = 0 ∧ st.lost = false ∧ ∃ i, st.id = some i ∧ i ∉ taken k s := by
+  simp only [missed, Option.filter_eq_some_iff, row, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
+    Option.any_eq_false, List.contains_eq_mem, decide_eq_false_iff_not] at h
+  obtain ⟨hk, ⟨⟨hp, hl⟩, hid⟩, hmine⟩ := h
+  obtain ⟨i, hi⟩ := Option.isSome_iff_exists.1 hid
+  exact ⟨hk, hp, hl, i, hi, hmine i hi⟩
+
+/-- A seat stays through every entry of another sender that is not a clear. -/
+theorem run_keeps (who k : Nat) : ∀ (post : List (Nat × Seats.Msg)) (s : State),
+    (∀ e ∈ post, e.1 ≠ who ∧ e.2 ≠ .clear) → (k, who) ∈ s.seats → (k, who) ∈ (machine.run s post).seats
+  | [], _, _, h => h
+  | e :: post, s, hpost, h =>
+    run_keeps who k post _ (fun x hx => hpost x (List.mem_cons_of_mem _ hx))
+      ((step_other e.1 e.2 s k who (hpost e List.mem_cons_self).1.symm (hpost e List.mem_cons_self).2).2 h)
+
+/-- **Why a request can leave its sender without the seat**: the three reasons the page names are
+all there are. Take any sheet `s`, apply `who`'s take of shift `k`, then any entries of other
+senders. If `who` holds no seat in shift `k` afterwards, then shift `k` was full in `s`, or `who`
+already held a seat in `s`, or one of the later entries is a clear.
+
+This is about the sheet's step. That a tab's request is in the log it has replayed once nothing
+of the tab is pending is `LeanUI.Sync.Sys.nothing_lost`, in the model with one honest log. -/
+theorem take_missed (who k : Nat) (s : State) (post : List (Nat × Seats.Msg))
+    (hpost : ∀ e ∈ post, e.1 ≠ who)
+    (h : who ∉ taken k (machine.run (step who (.take k) s) post)) :
+    cap k ≤ (taken k s).length ∨ who ∈ holders s ∨ ∃ e ∈ post, e.2 = .clear := by
+  by_cases hfull : cap k ≤ (taken k s).length
+  · exact .inl hfull
+  by_cases hseated : who ∈ holders s
+  · exact .inr (.inl hseated)
+  by_cases hclear : ∃ e ∈ post, e.2 = .clear
+  · exact .inr (.inr hclear)
+  refine absurd (mem_taken.2 (run_keeps who k post _ (fun e he => ⟨hpost e he, fun hc => hclear ⟨e, he, hc⟩⟩) ?_)) h
+  have hlt : (taken k s).length < cap k := by omega
+  simp [step, hlt, hseated]
+
+/-- info: 'Together.Proofs.view_reads' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms view_reads
+/-- info: 'Together.Proofs.page_seats_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms page_seats_le
+/-- info: 'Together.Proofs.page_one_seat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms page_one_seat
+/-- info: 'Together.Proofs.page_take' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms page_take
+/-- info: 'Together.Proofs.page_leave' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms page_leave
+/-- info: 'Together.Proofs.missed_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms missed_spec
+/-- info: 'Together.Proofs.take_missed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms take_missed
 
 end Together.Proofs

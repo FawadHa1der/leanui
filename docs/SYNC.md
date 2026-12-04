@@ -22,7 +22,7 @@ What this version is: a library, a sample app and their proofs and tests. The lo
 memory of the server process and is gone when the process ends. There is no login: a visitor is a
 tab, and a reload is a new visitor. Tabs poll once a second: as a rule a change shows in the
 other tabs within a second, and within about two when it had to wait for its own tab's next
-request (section 4). No page of the site uses it yet.
+request (section 4). The sample app is the site's page `/together/` (section 6).
 
 | Module | What it is | Its theorems |
 |---|---|---|
@@ -118,10 +118,10 @@ changes the local state and which shared messages it sends, and the view.
 ```lean
 abbrev Msg := Sync.Msg Ui                        -- the program's messages: the UI's, ticks, responses
 
-def app : Sync.Shared Seats.State Seats.Msg Unit Ui :=
-  { machine := Seats.machine, codec := Seats.codec, initLocal := fun _ => (), update := uiUpdate, view }
+def app : Sync.Shared Seats.State Seats.Msg (Option Nat) Ui :=   -- local: the shift last asked for
+  { machine := Seats.machine, codec := Seats.codec, initLocal := fun _ => none, update := uiUpdate, view }
 
-def program : Program (Sync.Model Seats.State Unit) Msg := app.program
+def program : Program (Sync.Model Seats.State (Option Nat)) Msg := app.program
 ```
 
 `update : ι → L → σ → L × List μ` sees the shared state the tab shows now. `view : L → σ → Status →
@@ -597,11 +597,10 @@ row of a reply that ends the log and of one that the room cut, the requests the 
 answer, eight tabs that write at once from eight tasks (every message is in the log once, in its
 tab's order), and a join and a sync over `Std.Http`'s in-memory transport.
 
-Of what Together's view renders, two things are tested: that it says so when the log is lost,
-and that every button is disabled then and while the queue is full. The rest is not: the view
-is a placeholder for the page, whose browser test will look at it.
-
-No browser test comes with the library: those come with the page.
+Of what Together's view renders, `leanui-sync-tests` looks at two things: that it says so when
+the log is lost, and that every button that sends a shared message is disabled then and while
+the queue is full. The page as a whole is tested in browsers: `tests/browser/together.mjs`
+(section 6).
 
 ### Trusted, or outside
 
@@ -637,3 +636,81 @@ No browser test comes with the library: those come with the page.
 * **The usual base**: Lean's kernel, which checks the proofs; Lean's compiler and the C and wasm
   toolchains, which turn the same definitions into the code that runs; the compiled `Array` and
   `Std.HashMap`.
+
+## 6. The page: `/together/`
+
+The sample app is on the site: `examples/Together.lean` as a client-side app
+(`tools/build-app.sh TogetherApp together`, in the page `examples/together.html`), with the route
+of one room in front of its files (`examples/SiteServer.lean`). The room is created when
+`leanui-site` starts, with the default limits, and lives as long as that process.
+
+**What the tab keeps.** The local state is the shift its visitor last asked for, until their next
+take, leave or clear. A take is not a promise of a seat (`take_full_noop`), and `update` runs only
+on UI messages, so the page cannot react when a request turns out to have done nothing. Instead
+the view computes it (`Together.missed`): once nothing of the tab is pending and its visitor
+holds no seat in the shift they last asked for, the page says so, and names the reasons there
+can be.
+
+**What the view decides** is in three pure functions, and the view reads the sheet through the
+last two only (`view_reads`): `canSend` (the tab has joined, its log is not lost and its queue
+has room; otherwise the program drops what a button sends, so every button that sends a shared
+message is disabled), `row` (of one shift: who holds its seats, how many it has, whether this
+visitor holds one, whether "Take a seat" and "Leave" are enabled) and `missed`. "Clear the sheet"
+is enabled while the tab can send and one of its rows holds a visitor. So each of these buttons
+is disabled by its own click, and a double click or a key that is held down writes one message.
+That `canSend` is the program's own rule is tested, not proved.
+
+**Proved** about those values: seven theorems in `examples/TogetherProofs.lean`, under the same
+axiom check as section 5. `docs/PROOFS.md`, section 7, says what each states. What they cover is
+the values the view is given to draw. The four `page_` theorems are about them after every list
+of the program's messages (clicks, ticks, responses of any status and any body); `view_reads` and
+`missed_spec` hold for every sheet and every status. None is about the DOM: that the DOM a
+browser builds holds those values is what the browser test checks. `page_take` is about the tab's
+own sheet; the log may hold something else by the time the request reaches it. And `take_missed`
+is about the step: that a tab's request is in the log it has replayed once nothing of the tab is
+pending is `Sys.nothing_lost`, in the model with one honest log.
+
+**Tested in browsers**: `tests/browser/together.mjs`, which `tests/browser/run-all.sh` runs in
+Chromium and Firefox against a `leanui-site` that the test starts, restarts once and stops. Its
+header says what it checks and lists its cases. In short: the tabs are in separate browser
+contexts. At every look, what a tab's DOM holds (the sheet, every button, every sentence that
+depends on the tab's state; a seat or a sentence only if the browser says that it is shown) is
+compared with what the sheet it shows and what the test has done in the tab require; and every
+control must be shown, be what a pointer at its middle would hit, and be where it was when the
+tab first showed the same seats: a sentence that comes or goes moves no control. The test is a
+visitor of the room too: it reads the whole log and replays it with the sheet's rules written a
+second time, in JavaScript, and each time it has waited until the tabs it compares are online,
+have read the whole log and have nothing pending, each of them must show that replay. It clicks
+each kind of control with the pointer in windows 1,280 px wide, and takes a seat with it in one
+of 360 px, where the page has its narrow layout.
+
+Not tested there: more than a few tabs; other window sizes, and seats that wrap onto another
+line (whether they do in the test's windows depends on the font); a network that fails (the
+test's network is localhost; `leanui-sync-tests` simulates faults); a reply that arrives after
+its tab was switched offline (`leanui-sync-tests` checks that the program drops it); the
+keyboard beyond the switch (a take, a leave or a clear turns its own button off, so the focus
+goes from the pressed button to the document; in Chromium the Tab key then goes on from the
+button's place); the page behind the Worker, but for one `join` after each deploy
+(`docs/DEPLOY.md`).
+
+**What the page costs a server** is what section 4 says of every shared app ("No request in a
+loop", with its counts under "What polling costs a server"): one request a second from each open
+tab, at most one more for each thing its visitor does, and more only while the tab reads a log,
+or sends changes, too long for one request, until it has had no input for three minutes. Counted
+on the page itself, where sections 3 and 4 have no count or another one (Chromium against
+`leanui-site`, each tab in a browser context of its own): a tab left alone made 180 `sync`
+requests in three minutes, said that it had stopped asking and made none in the next 30 s; one
+click then, on "Resume" or on "Take a seat", was one request at once and one a second after it
+(four tabs). A tab switched off made none; switched back on, one at once, which carried the
+three changes made meanwhile, and three in a row for 500 (two runs). Section 4's clicking tab
+made 90 requests in nine of fourteen runs, as there, 88 or 89 in four and 66 in one: a tab waits
+for one request at a time, so a click and a tick that fall together share a request.
+
+**How late a change shows** is measured in section 4 ("How late a change shows"); on the page
+itself, between two tabs in separate browser contexts, 796 of 800 clicks had shown in the other
+tab after at most 1.01 s and the other four after 1.20 to 1.23 s: three of them went out with
+their tab's next request, a second after the click, and one, by its round's record, was sent at
+once (CI machine, to be re-measured on the reference Mac).
+
+The log is in the server's memory: `docs/DEPLOY.md` says what that means for the site's
+container, and what the page can cost it at worst.

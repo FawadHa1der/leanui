@@ -259,7 +259,26 @@ function `update`, so an invariant is a theorem about every sequence of messages
 * Together (`examples/TogetherProofs.lean`), a sheet several visitors share: no shift has more
   people than seats and no visitor id holds two seats, after every list of (sender, message)
   entries, and so for the sheet its program hands to its view after every list of the program's
-  messages (section 8).
+  messages (section 8). And about its page (`/together/` on the site; `docs/SYNC.md`, section 6),
+  for the values its view is given to draw:
+  * `view_reads`: with the same local state and the same status, two sheets that have the same
+    `row` for every shift and the same `missed` give the same `Html`. So the view reads the
+    sheet through those two functions only.
+  * `page_seats_le`, `page_one_seat`: after every list of the program's messages, no row has
+    more visitors than seats, no visitor id is twice in a row, and none is in two rows.
+  * `page_take`, `page_leave`: after every such list, "Take a seat" is enabled only where the
+    sheet the program shows has a free seat in that shift and the tab has an id that holds no
+    seat on that sheet; "Leave", only where the tab has an id that holds a seat in that shift.
+  * `missed_spec`: when the page says that a request left its visitor without the seat, the
+    visitor last asked for that shift, nothing of the tab is pending, its log is not lost, and
+    its id holds no seat in that shift on the sheet. This holds for every sheet and status.
+  * `take_missed`, about the sheet's step alone: take any sheet, apply one sender's take of a
+    shift, then any entries of other senders. If the sender holds no seat in that shift
+    afterwards, then the shift was full or the sender already held a seat when the take was
+    applied, or one of the later entries is a clear. Those are the three reasons the page names.
+
+  None of these is about the DOM: that the DOM a browser builds holds those values is tested
+  (`tests/browser/together.mjs`).
 * Roster ([roster/README.md](../roster/README.md)): the app never shows an unchecked answer
   (`examples/RosterProofs.lean`), the checkers that decide what it shows are sound
   (`examples/Roster/Core.lean`) and complete (`roster/hall/`, with Mathlib), and the rosters it
