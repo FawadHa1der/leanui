@@ -32,6 +32,7 @@ library also serves static files, and the `leanui` command builds, scaffolds and
 | `LeanUI.Server.Page` | the HTML document around a rendered view, and the boot script |
 | `LeanUI.Server.Session` | the remote protocol, session actors, the session table |
 | `LeanUI.Server.Site` | `program`: serve a `Program` at a URL in every mode |
+| `LeanUI.Server.Sync` | `SyncRoom`: the route of a room of shared state (`join` and `sync`); [SYNC.md](SYNC.md) |
 | `LeanUI.Server.Run` | the `Std.Http` adapter, `serve`, clean shutdown on signals |
 | `LeanUI.Server.Testing` | a native browser stand-in for server-driven pages (not in the umbrella) |
 | `LeanUI.Server.Cli` | the `leanui` command (`cli/Main.lean` calls it) |
@@ -311,7 +312,7 @@ that starts with a non-ASCII letter.
 
 ## Testing
 
-Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
+Native (`.lake/build/bin/leanui-server-tests [--bench]`, a few seconds):
 
 - URL decoding and traversal refusal, media types, protocol bodies, script-safe JSON, the page
   template in its four boot modes;
@@ -326,6 +327,8 @@ Native (`.lake/build/bin/leanui-server-tests [--bench]`, about 4 s):
   reaper, `closeAll`), the watchdog, 24 sessions in parallel and 400 concurrent requests to one;
 - the `Std.Http` adapter over `Std.Http`'s in-memory mock transport (page, `h`, keep-alive,
   HEAD, 400/404/413); `blockOn`'s values and errors;
+- the route of a room of shared state: the statuses and the `no-store` header, the requests it
+  does not answer, eight writers at once from eight tasks;
 - the CLI's options and scaffold; the measurements above.
 
 Browser (`node tests/browser/server.mjs [chromium|firefox|all]`, under the host browser lock,

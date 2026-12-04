@@ -36,7 +36,8 @@ def program : Program Int Msg where
 | **Templates** (`LeanUI.Syntax`, [docs/SYNTAX.md](docs/SYNTAX.md)) | JSX-style syntax with components, fragments, conditional children, class/style parts, SVG and MathML namespaces, precise compile errors; the generated C equals the hand-written view's |
 | **Kit** (`LeanUI.Json`, `LeanUI.Router`) | JSON on `Init` alone with exact numbers and `deriving ToJson, FromJson`; typed bidirectional routes (path or fragment) whose links cannot drift from the parser |
 | **Server** (`LeanUI.Server`) | a native `Std.Http` server: static files, server-side rendering with hydration, server-driven sessions, the `leanui` command (`serve`, `build`, `new`) |
-| **Proofs** ([docs/PROOFS.md](docs/PROOFS.md)) | the keyed reconciliation planner is machine-checked correct and optimal (fewest moves); TodoMVC's model keeps its list keys unique under every message; the Roster app never shows an answer its proved checker did not accept |
+| **Shared state** (`LeanUI.Sync`, [docs/SYNC.md](docs/SYNC.md)) | several visitors share one state by replaying one ordered log with the same step function, with no merge logic: the tab's side as an ordinary `Program` that polls once a second, the server's side as pure functions and a route, a text format, explicit limits; in the server's memory only, no login |
+| **Proofs** ([docs/PROOFS.md](docs/PROOFS.md)) | the keyed reconciliation planner is machine-checked correct and optimal (fewest moves); TodoMVC's model keeps its list keys unique under every message; the Roster app never shows an answer its proved checker did not accept; a shared app's rule, proved for every list of messages, holds for the shared state its program hands to its view, whatever the server and the network do |
 | **Testing** (`LeanUI.Testing`) | a pure DOM model that applies command buffers exactly as the browser does, property tests and fuzzing against a reference model, a strict protocol checker, SSR parser checks, browser suites in Chromium and Firefox |
 | **Examples** | a counter, [TodoMVC](examples/TodoMVC.lean) (the full spec, proved invariants), [the LeanUI site](examples/Site.lean) (routed pages, components, fetch, SVG; server-rendered), [a photo editor](examples/Editor.lean) (layers, filters, painting, PNG; every pixel in Lean), [Roster](roster/README.md) (an untrusted solver whose answers a proved checker decides, rosters notarized by Lean's kernel and verified again in the browser), the js-framework-benchmark app, an effects lab, a pixels lab, [the guide's notes app](docs/GUIDE.md) |
 
@@ -239,6 +240,7 @@ tools/build-app.sh TodoMVCApp todomvc       # an app: dist/todomvc/{index.html,l
 ./.lake/build/bin/leanui-todomvc-tests    # TodoMVC against the DOM model
 ./.lake/build/bin/leanui-notes-tests      # the guide's app
 ./.lake/build/bin/leanui-editor-tests     # the photo editor: image operations, PNG, jobs, the program
+./.lake/build/bin/leanui-sync-tests       # shared state: the format, the room, tabs on a simulated network
 tests/browser/run-all.sh --build          # every browser suite in Chromium and Firefox (Playwright):
                                           # todomvc, site, counter, keyed-dom, fuzz, templates,
                                           # apply-semantics, server, effects, bench-smoke, pixels, editor, video, depth,
@@ -269,6 +271,7 @@ server-driven sessions. Setup and secrets:
 - [docs/PROOFS.md](docs/PROOFS.md): what is proved, tested and assumed
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md): performance, memory, startup, method
 - [docs/SERVER.md](docs/SERVER.md): the native server, server rendering, server-driven sessions
+- [docs/SYNC.md](docs/SYNC.md): shared state by replay: writing a shared app, the round trips, the limits, what is proved
 - [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md): the wasm64 toolchain
 - [vir/README.md](vir/README.md): the same apps on lean-vir, for the benchmarks
 - [roster/README.md](roster/README.md): the Roster demo, its proofs, notary and verify page

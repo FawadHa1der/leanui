@@ -256,8 +256,32 @@ The examples prove things about their own models, the same way: the model's logi
 function `update`, so an invariant is a theorem about every sequence of messages.
 
 * TodoMVC (`examples/TodoMVCProofs.lean`): the list keys stay unique under every message.
+* Together (`examples/TogetherProofs.lean`), a sheet several visitors share: no shift has more
+  people than seats and no visitor id holds two seats, after every list of (sender, message)
+  entries, and so for the sheet its program hands to its view after every list of the program's
+  messages (section 8).
 * Roster ([roster/README.md](../roster/README.md)): the app never shows an unchecked answer
   (`examples/RosterProofs.lean`), the checkers that decide what it shows are sound
   (`examples/Roster/Core.lean`) and complete (`roster/hall/`, with Mathlib), and the rosters it
   notarizes come with a proof that Lean's kernel checked, which the verify page checks again in
   the browser with an independent kernel.
+
+## 8. Shared state by replay
+
+`LeanUI.Sync` lets several visitors share one state: a sequencer orders their messages into one
+log, and every tab replays it. Its theorems are in five modules, all built by `lake build` and
+all under the same axiom check as above:
+
+| Module | About |
+|---|---|
+| `LeanUI/Proofs/Sync.lean` | a model of the whole system (one log, clients, any schedule of events): every screen is a replay; agreement when caught up with nothing pending; what the log holds of a client's messages |
+| `LeanUI/Proofs/SyncSequencer.lean` | the sequencer a server runs does what the model's does |
+| `LeanUI/Proofs/SyncProto.lean` | the text format: decoding gives back what was encoded, whatever the text |
+| `LeanUI/Proofs/SyncRoom.lean` | the pure functions a server applies: what is refused changes nothing, what is admitted does what the model does, when a reply says that the log goes on, the secret, what the functions answer at each limit, and that a room stays within its limits |
+| `LeanUI/Proofs/SyncApp.lean` | the real `Program` of a shared app, after every list of its messages: the shared state it hands to its view is a replay, whatever the server and the network do |
+
+[docs/SYNC.md](SYNC.md), section 5, summarizes each theorem, and separates what is proved about
+the real program, what is proved for a model with one honest log, what is proved about the room
+and the format each on its own, what is tested, and what is trusted. Unlike `Keyed`'s, these
+theorems are not in a namespace of their own: the proof modules add to `LeanUI.Sync` (so
+`Machine.run_inv` is `LeanUI.Sync.Machine.run_inv`), and the sample's are in `Together.Proofs`.
